@@ -72,8 +72,17 @@ function streak() {
   let n = 0; while (set.has(iso(d))) { n++; d.setDate(d.getDate() - 1); }
   return n;
 }
-const bestOf = (s) => (s.rounds.length ? Math.max(...s.rounds) : 0);
-const bestEver = () => D.sessions.reduce((m, s) => Math.max(m, bestOf(s)), 0);
+const bestOf = (s) => (s.rounds && s.rounds.length ? Math.max(...s.rounds) : 0);
+const whOnly = () => D.sessions.filter((s) => s.type === 'wh');
+const bestEver = () => whOnly().reduce((m, s) => Math.max(m, bestOf(s)), 0);
+function sessDetail(s) {
+  if (s.type === 'wh') return (s.rounds || []).map(mmss).join(' · ');
+  if (s.type === 'bolt') return 'wynik ' + s.score + ' s';
+  const t = techById(s.type);
+  if (t.kind === 'tap') return (s.cycles || 0) + ' ' + plural(s.cycles || 0, 'ziewnięcie', 'ziewnięcia', 'ziewnięć') + ' · ' + mmss(s.durSec || 0);
+  return mmss(s.durSec || 0) + (s.cycles ? ' · ' + s.cycles + ' ' + plural(s.cycles, 'cykl', 'cykle', 'cykli') : '');
+}
+const sessValue = (s) => (s.type === 'wh' ? mmss(bestOf(s)) : s.type === 'bolt' ? s.score + ' s' : mmss(s.durSec || 0));
 const sortedSessions = () => D.sessions.slice().sort((a, b) => (a.at || 0) - (b.at || 0));
 
 // ---------- dźwięk ----------
@@ -107,6 +116,10 @@ const AU = {
   ping() {
     if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
     [[1320, 0.2], [1980, 0.05]].forEach(([fr, a]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = fr; g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1); });
+  },
+  tone() {
+    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+    const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.8);
   },
   gong() {
     if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
@@ -246,7 +259,7 @@ function vHome() {
       <div style="flex:1"><div class="n">Wim Hof</div><div class="s">${PACES[st.pace]} · ${st.rounds} ${plural(st.rounds, 'runda', 'rundy', 'rund')} · ${st.breaths} oddechów</div></div>
       ${IC.next}
     </button>
-    <div class="soon"><b>Kolejne techniki</b>Tu pojawią się kolejne techniki, m.in. z książki Dana Brulé.</div>
+    <div class="tlist">${vTechList()}</div>
   </div>`;
 }
 
@@ -325,8 +338,10 @@ function vSummary() {
 }
 
 function vResults() {
-  const ss = sortedSessions();
-  const total = ss.reduce((a, s) => a + (s.durSec || 0), 0);
+  const all = sortedSessions(), ss = all.filter((s) => s.type === 'wh'), bolts = all.filter((s) => s.type === 'bolt');
+  const total = all.reduce((a, s) => a + (s.durSec || 0), 0);
+  const lastBolt = bolts.length ? bolts[bolts.length - 1].score + ' s' : '—';
+  const monthN = all.filter((s) => s.date.slice(0, 7) === todayIso().slice(0, 7)).length;
   const showers = D.cold.filter((c) => c.type === 'shower').length, ice = D.cold.filter((c) => c.type === 'ice').length;
   // kalendarz
   const y = ui.calY, m = ui.calM, first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
@@ -338,12 +353,14 @@ function vResults() {
     cells += `<button class="d ${wh.has(k) ? 'wh' : ''} ${k === tIso ? 'today' : ''}" style="border:0" data-a="day" data-x="${k}" aria-label="${dateLabel(k)}">${d}<i class="${cold.has(k) ? 'c' : ''}"></i></button>`;
   }
   const last = ss.slice(-10), maxH = last.length ? Math.max(...last.map(bestOf)) || 1 : 1;
-  const recent = ss.slice(-15).reverse();
+  const recent = all.slice(-20).reverse();
   return `<div class="pad">
-    <h1 class="big">Wyniki.<br><span>${ss.length} ${plural(ss.length, 'sesja', 'sesje', 'sesji')}.</span></h1>
+    <h1 class="big">Wyniki.<br><span>${all.length} ${plural(all.length, 'sesja', 'sesje', 'sesji')}.</span></h1>
     <div class="tiles t2">
       <div class="tile"><div class="k">Łączny czas</div><div class="v" style="font-size:26px">${fmtDur(total)}</div></div>
       <div class="tile"><div class="k">Najdłuższe zatrzymanie</div><div class="v" style="font-size:26px">${mmss(bestEver())}</div></div>
+      <div class="tile"><div class="k">Ostatni BOLT</div><div class="v" style="font-size:26px">${lastBolt}</div></div>
+      <div class="tile"><div class="k">W tym miesiącu</div><div class="v" style="font-size:26px">${monthN}</div></div>
       <div class="tile"><div class="k">Zimne prysznice</div><div class="v" style="font-size:26px">${showers}</div></div>
       <div class="tile"><div class="k">Morsowanie</div><div class="v" style="font-size:26px">${ice}</div></div>
     </div>
@@ -360,13 +377,14 @@ function vResults() {
       <div class="small" style="margin-top:8px;text-align:left">Stuknij dzień, aby dodać lub usunąć wpis.</div>
     </div>
     <div class="card">
-      <div class="ctitle">Zatrzymanie, ostatnie sesje</div>
+      <div class="ctitle">Wim Hof, zatrzymanie</div>
       <div class="sub" style="font-size:12px;margin-top:2px">najlepsza runda w sesji</div>
-      ${last.length ? `<div class="hist">${last.map((s, i) => `<div class="b"><span>${mmss(bestOf(s))}</span><i class="${i === last.length - 1 ? 'last' : ''}" style="height:${Math.max(6, Math.round(80 * bestOf(s) / maxH))}px"></i><em>${parseIso(s.date).getDate()}.${pad(parseIso(s.date).getMonth() + 1)}</em></div>`).join('')}</div>` : '<div class="empty">Po pierwszej sesji zobaczysz tu wykres.</div>'}
+      ${last.length ? `<div class="hist">${last.map((s, i) => `<div class="b"><span>${mmss(bestOf(s))}</span><i class="${i === last.length - 1 ? 'last' : ''}" style="height:${Math.max(6, Math.round(80 * bestOf(s) / maxH))}px"></i><em>${parseIso(s.date).getDate()}.${pad(parseIso(s.date).getMonth() + 1)}</em></div>`).join('')}</div>` : '<div class="empty">Po pierwszej sesji Wim Hofa zobaczysz tu wykres.</div>'}
     </div>
+    ${bolts.length ? (() => { const lb = bolts.slice(-10), mb = Math.max(...lb.map((b) => b.score)) || 1; return `<div class="card"><div class="ctitle">Test BOLT</div><div class="sub" style="font-size:12px;margin-top:2px">sekundy do pierwszej chęci oddechu, cel 40 s</div><div class="hist">${lb.map((b, i) => `<div class="b"><span>${b.score}</span><i class="${i === lb.length - 1 ? 'last' : ''}" style="height:${Math.max(6, Math.round(80 * b.score / mb))}px"></i><em>${parseIso(b.date).getDate()}.${pad(parseIso(b.date).getMonth() + 1)}</em></div>`).join('')}</div></div>`; })() : ''}
     <div class="eyebrow" style="margin-top:4px">Historia</div>
     <div class="list">${recent.map((s) => `<button class="li" style="width:100%;border:0;background:transparent;text-align:left;color:inherit" data-a="openSession" data-x="${s.id}">
-      <div class="m"><b>${dateLabel(s.date)} · Wim Hof</b><span>${s.rounds.map(mmss).join(' · ')}${s.note ? ' — ' + esc(s.note) : ''}</span></div><div class="v">${mmss(bestOf(s))}</div></button>`).join('') || '<div class="empty">Jeszcze nic tu nie ma.</div>'}</div>
+      <div class="m"><b>${dateLabel(s.date)} · ${techById(s.type).name}</b><span>${sessDetail(s)}${s.note ? ' — ' + esc(s.note) : ''}</span></div><div class="v">${sessValue(s)}</div></button>`).join('') || '<div class="empty">Jeszcze nic tu nie ma.</div>'}</div>
     <div class="eyebrow" style="margin-top:4px">Kopia danych</div>
     <div style="display:flex;gap:10px"><button class="btn2" data-a="export">Zapisz kopię</button><button class="btn2" data-a="import">Wczytaj kopię</button></div>
     <div class="small">${D.settings.lastBackup ? 'Ostatnia kopia: ' + dateLabel(iso(new Date(D.settings.lastBackup))) + '.' : 'Dane są tylko w tym telefonie. Zrób kopię do iCloud Drive raz na jakiś czas.'}</div>
@@ -377,7 +395,7 @@ function vResults() {
 function vSheet() {
   if (ui.sheet === 'safety') return `<div class="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="Bezpieczeństwo">
     <h3>Zanim zaczniesz</h3>
-    <p>Metoda Wim Hofa celowo zmienia oddech i może powodować zawroty głowy, mrowienie, a nawet krótką utratę przytomności.</p>
+    <p>Wim Hof i oddech ciągły celowo zmieniają oddech. Mogą powodować zawroty głowy, mrowienie, a nawet krótką utratę przytomności.</p>
     <p><b>Ćwicz siedząc lub leżąc, na pustym żołądku.</b> Nigdy w wodzie, w wannie, pod prysznicem ani prowadząc auto. Przy chorobach serca, ciśnienia, padaczce lub w ciąży zapytaj najpierw lekarza.</p>
     <button class="cta" data-a="safetyOk">Rozumiem, zaczynam</button>
     <button class="ghost" data-a="close">Anuluj</button></div></div>`;
@@ -386,7 +404,7 @@ function vSheet() {
     return `<div class="overlay" data-a="closeBg"><div class="sheet" role="dialog" aria-modal="true" aria-label="${dateLabel(k)}">
       <h3>${dateLabel(k)}</h3>
       <div class="list" style="background:var(--card)">
-        ${ss.map((s) => `<div class="li"><div class="m"><b>Wim Hof</b><span>${s.rounds.map(mmss).join(' · ')}</span></div><button class="ib" data-a="delSession" data-x="${s.id}" aria-label="Usuń sesję">${IC.del}</button></div>`).join('')}
+        ${ss.map((s) => `<div class="li"><div class="m"><b>${techById(s.type).name}</b><span>${sessDetail(s)}</span></div><button class="ib" data-a="delSession" data-x="${s.id}" aria-label="Usuń sesję">${IC.del}</button></div>`).join('')}
         ${cc.map((c) => `<div class="li"><div class="m"><b>${COLD[c.type]}</b></div><button class="ib" data-a="delCold" data-x="${c.id}" aria-label="Usuń wpis">${IC.del}</button></div>`).join('')}
         ${ss.length || cc.length ? '' : '<div class="empty">Brak wpisów tego dnia.</div>'}
       </div>
@@ -396,9 +414,9 @@ function vSheet() {
   if (ui.sheet === 'session') {
     const s = D.sessions.find((x) => x.id === ui.f.id); if (!s) return '';
     return `<div class="overlay" data-a="closeBg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sesja">
-      <h3>${dateLabel(s.date)} · Wim Hof</h3>
-      <p>${PACES[s.pace] || ''} tempo · ${s.breaths || ''} oddechów${s.durSec ? ' · ' + fmtDur(s.durSec) : ''}</p>
-      <div class="rows" style="background:var(--card)">${s.rounds.map((v, i) => `<div class="rrow"><div class="n">Runda ${i + 1}</div>
+      <h3>${dateLabel(s.date)} · ${techById(s.type).name}</h3>
+      ${s.type === 'wh' ? `<p>${PACES[s.pace] || ''} tempo · ${s.breaths || ''} oddechów${s.durSec ? ' · ' + fmtDur(s.durSec) : ''}</p>` : `<p>${sessDetail(s)}</p>`}
+      <div class="rows" style="background:var(--card);${(s.rounds || []).length ? '' : 'display:none'}">${(s.rounds || []).map((v, i) => `<div class="rrow"><div class="n">Runda ${i + 1}</div>
         <button class="mini" data-a="adjSaved" data-x="${i}:-5" aria-label="Minus 5 sekund">−5s</button><div class="t">${mmss(v)}</div><button class="mini" data-a="adjSaved" data-x="${i}:5" aria-label="Plus 5 sekund">+5s</button></div>`).join('')}</div>
       ${s.note ? `<p>${esc(s.note)}</p>` : ''}
       <button class="ghost" data-a="delSession" data-x="${s.id}" style="color:var(--red)">Usuń sesję</button>
@@ -410,13 +428,14 @@ function vSheet() {
 // ---------- render ----------
 function render() {
   const scr = ui.screen;
-  const html = scr === 'home' ? vHome() : scr === 'settings' ? vSettings() : scr === 'session' ? vSession() : scr === 'summary' ? vSummary() : vResults();
+  const html = scr === 'home' ? vHome() : scr === 'settings' ? vSettings() : scr === 'session' ? vSession() : scr === 'summary' ? vSummary() : scr === 'tech' ? vTech() : scr === 'run' ? vRun() : scr === 'done' ? vDone() : vResults();
   const main = $('#screen'); const keepScroll = main.dataset.scr === scr ? main.scrollTop : 0;
   main.innerHTML = html; main.dataset.scr = scr; main.scrollTop = keepScroll;
   const tabs = scr === 'home' || scr === 'results';
   $('#tabbar').innerHTML = tabs ? `<button class="${scr === 'home' ? 'on' : ''}" data-a="go" data-x="home">${IC.tabHome}Ćwicz</button><button class="${scr === 'results' ? 'on' : ''}" data-a="go" data-x="results">${IC.tabRes}Wyniki</button>` : '';
   $('#sheet').innerHTML = vSheet();
   if (scr === 'session') requestAnimationFrame(() => requestAnimationFrame(paint));
+  if (scr === 'run') requestAnimationFrame(() => requestAnimationFrame(paintG));
 }
 
 // ---------- akcje ----------
@@ -427,8 +446,14 @@ const A = {
   rounds: (x) => { D.settings.rounds = Math.min(6, Math.max(1, D.settings.rounds + +x)); persist(); },
   toggle: (x) => { D.settings[x] = !D.settings[x]; persist(); },
   testSound: () => { AU.unlock(); AU.breath(1.8, true); setTimeout(() => AU.breath(1.5, false), 1800); setTimeout(() => AU.say('Five more'), 3400); setTimeout(() => AU.ping(), 5200); setTimeout(() => AU.gong(), 6200); return false; },
-  start: () => { if (!D.settings.safetyOk) { ui.sheet = 'safety'; return; } W.start(); return false; },
-  safetyOk: () => { D.settings.safetyOk = true; persist(); ui.sheet = ''; W.start(); return false; },
+  start: () => { if (!D.settings.safetyOk) { ui.f = { after: 'wh' }; ui.sheet = 'safety'; return; } W.start(); return false; },
+  openTech: (x) => { ui.tech = x; ui.screen = x === 'wh' ? 'settings' : 'tech'; },
+  topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {}, { [k]: +v }); persist(); },
+  techStart: (x) => { if (techById(x).warn && !D.settings.safetyOk) { ui.f = { after: x }; ui.sheet = 'safety'; return; } GR.start(x); return false; },
+  techStop: () => { GR.stop(); return false; },
+  techAgain: () => { const id = G.t.id; GR.start(id); return false; },
+  techSave: () => { GR.save(); },
+  safetyOk: () => { D.settings.safetyOk = true; persist(); ui.sheet = ''; const a = (ui.f && ui.f.after) || 'wh'; if (a === 'wh') W.start(); else GR.start(a); return false; },
   close: () => { ui.sheet = ''; },
   closeBg: (x, el, ev) => { if (ev.target !== el) return false; ui.sheet = ''; },
   finishEarly: () => { W.finishEarly(); return false; },
@@ -469,12 +494,13 @@ document.addEventListener('click', async (ev) => {
   const r = await fn(el.dataset.x, el, ev);
   if (r !== false) render();
 });
-document.addEventListener('input', (ev) => { if (ev.target.id === 'note' && S) S.note = ev.target.value; });
+document.addEventListener('input', (ev) => { if (ev.target.id === 'note' && S) S.note = ev.target.value; if (ev.target.id === 'gnote' && G) G.note = ev.target.value; });
 
 // podwójne stuknięcie w koło = następna faza
 let lastTap = 0;
 document.addEventListener('pointerup', (ev) => {
   if (!ev.target.closest('#stage')) return;
+  if (ui.screen === 'run') { GR.tap(); return; }
   const t = Date.now();
   if (t - lastTap < 450) { lastTap = 0; W.advance(); } else lastTap = t;
 });
