@@ -254,12 +254,7 @@ function vHome() {
       <div class="tile"><div class="v">${coldN}</div><div class="k">razy zimno</div></div>
     </div>
     <div class="eyebrow" style="margin-top:4px">Wybierz technikę</div>
-    <button class="tech" data-a="go" data-x="settings">
-      <div class="orbi"></div>
-      <div style="flex:1"><div class="n">Wim Hof</div><div class="s">${PACES[st.pace]} · ${st.rounds} ${plural(st.rounds, 'runda', 'rundy', 'rund')} · ${st.breaths} oddechów</div></div>
-      ${IC.next}
-    </button>
-    <div class="tlist">${vTechList()}</div>
+    ${vTechList()}
   </div>`;
 }
 
@@ -447,6 +442,7 @@ const A = {
   toggle: (x) => { D.settings[x] = !D.settings[x]; persist(); },
   testSound: () => { AU.unlock(); AU.breath(1.8, true); setTimeout(() => AU.breath(1.5, false), 1800); setTimeout(() => AU.say('Five more'), 3400); setTimeout(() => AU.ping(), 5200); setTimeout(() => AU.gong(), 6200); return false; },
   start: () => { if (!D.settings.safetyOk) { ui.f = { after: 'wh' }; ui.sheet = 'safety'; return; } W.start(); return false; },
+  grp: (x) => { ui.groups = ui.groups || {}; ui.groups[x] = !ui.groups[x]; },
   openTech: (x) => { ui.tech = x; ui.screen = x === 'wh' ? 'settings' : 'tech'; },
   topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {}, { [k]: +v }); persist(); },
   techStart: (x) => { if (techById(x).warn && !D.settings.safetyOk) { ui.f = { after: x }; ui.sheet = 'safety'; return; } GR.start(x); return false; },

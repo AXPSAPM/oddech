@@ -15,7 +15,7 @@ const TECH = [
     phases: () => [ph('in', 1, { sc: 0.86, say: 'sip', t: 'Sip' }), ph('in', 1, { sc: 1.02, say: 'sip', t: 'Sip' }), ph('in', 1, { sc: 1.18, say: 'sip', t: 'Sip' }), ph('out', 1.6, { say: 'poof', t: 'Poof! Wydech ustami' })] },
   { id: 'ciag', n: 3, name: 'Oddech ciągły', src: 'Brulé', goal: 'Głębokie odprężenie. Płynny wdech i luźny wydech bez przerw.', kind: 'pattern', opts: { min: [5, 7, 10] }, def: { min: 5 }, warn: true,
     phases: () => [ph('in', 3, { t: 'Płynny wdech' }), ph('out', 3, { t: 'Luźny wydech, bez przerwy' })] },
-  { id: 'r5', n: 4, name: 'Rytm pięciosekundowy', src: 'Brulé', goal: 'Spójność serca i umysłu, mniej stresu, łatwiejsze zasypianie.', kind: 'pattern', opts: { min: [3, 5, 10] }, def: { min: 5 },
+  { id: 'r5', hidden: true, name: 'Rytm pięciosekundowy', src: 'Brulé', goal: 'Spójność serca i umysłu, mniej stresu, łatwiejsze zasypianie.', kind: 'pattern', opts: { min: [3, 5, 10] }, def: { min: 5 },
     phases: () => [ph('in', 5), ph('out', 5)] },
   { id: 'yawn', n: 5, name: 'Ziewanie', src: 'Brulé', goal: 'Reset energii w ciągu dnia. Udawaj ziewnięcie, aż przyjdzie prawdziwe.', kind: 'tap', opts: { count: [3, 4, 5] }, def: { count: 5 } },
   { id: 'let', n: 6, name: 'Oddech odpuszczania', src: 'Brulé', goal: 'Z napięcia w rozluźnienie, po stresie lub przed snem.', kind: 'pattern', opts: { cycles: [5, 8, 10] }, def: { cycles: 5 }, sayAll: true,
@@ -26,7 +26,7 @@ const TECH = [
     phases: (o) => [ph('in', o.tempo), ph('hold', o.tempo), ph('out', o.tempo), ph('hold2', o.tempo)] },
   { id: '478', n: 9, name: 'Oddech 4-7-8', src: 'propozycja', goal: 'Szybkie uspokojenie i zasypianie.', kind: 'pattern', opts: { cycles: [4, 6, 8] }, def: { cycles: 4 }, sayAll: true,
     phases: () => [ph('in', 4, { t: 'Wdech nosem' }), ph('hold', 7), ph('out', 8, { t: 'Wydech ustami z szumem' })] },
-  { id: 'rez', n: 10, name: 'Oddech rezonansowy', src: 'propozycja', goal: 'Równowaga układu nerwowego i wyższe HRV. Na co dzień.', kind: 'pattern', opts: { min: [5, 10, 15, 20], tempo: [5, 5.5, 6] }, def: { min: 10, tempo: 5.5 },
+  { id: 'rez', n: 10, name: 'Oddech rezonansowy', src: 'propozycja', goal: 'Równowaga układu nerwowego i wyższe HRV. Tempo 5 s to rytm pięciosekundowy Brulé.', kind: 'pattern', opts: { min: [5, 10, 15, 20], tempo: [5, 5.5, 6] }, def: { min: 10, tempo: 5.5 },
     phases: (o) => [ph('in', o.tempo), ph('out', o.tempo)] },
   { id: 'sigh', n: 11, name: 'Westchnienie fizjologiczne', src: 'propozycja', goal: 'Najszybszy spadek stresu: dwa wdechy nosem i długi wydech.', kind: 'pattern', opts: { cycles: [3, 10, 30] }, def: { cycles: 3 }, sayAll: true,
     phases: () => [ph('in', 2, { sc: 1.0, t: 'Długi wdech nosem' }), ph('in', 1, { sc: 1.2, say: 'Again', t: 'Dopełnij krótkim wdechem' }), ph('out', 6, { t: 'Długi wydech ustami' })] },
@@ -152,10 +152,24 @@ function paintG() {
 }
 
 // ---------- widoki technik ----------
+const TOP4 = [['wh', 'energia'], ['sigh', 'szybko na stres'], ['box', 'skupienie'], ['478', 'sen']];
+const GROUPS = [
+  { id: 'energia', name: 'Energia', items: ['sip', 'ciag'] },
+  { id: 'relaks', name: 'Relaks', items: ['let', 'yawn', 'diaf'] },
+  { id: 'rownowaga', name: 'Równowaga', items: ['rez', 'nadi', 'obs'] }
+];
 function vTechList() {
-  return TECH.filter((t) => t.id !== 'wh').map((t) => `<button class="tli" data-a="openTech" data-x="${t.id}">
-    <div class="no num">${t.n}</div>
-    <div class="m"><b>${t.name}</b><span>${techSummary(t)}</span></div>${IC.next}</button>`).join('');
+  ui.groups = ui.groups || {};
+  const tiles = TOP4.map(([id, why]) => { const t = techById(id); return `<button class="t4 ${id === 'wh' ? 'main' : ''}" data-a="openTech" data-x="${id}">
+    <div class="orbi"></div><div class="why">${why}</div><b>${t.name}</b><span>${techSummary(t)}</span></button>`; }).join('');
+  const groups = GROUPS.map((g) => { const open = !!ui.groups[g.id]; return `<div class="grp">
+    <button class="gh" data-a="grp" data-x="${g.id}" aria-expanded="${open}"><b>${g.name}</b><span>${g.items.map((i) => techById(i).name).join(' · ')}</span><svg class="chev ${open ? 'up' : ''}" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2DD4BF" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    ${open ? g.items.map((i) => { const t = techById(i); return `<button class="tli" data-a="openTech" data-x="${i}"><div class="m"><b>${t.name}</b><span>${techSummary(t)}</span></div>${IC.next}</button>`; }).join('') : ''}</div>`; }).join('');
+  const bolt = techById('bolt');
+  return `<div class="t4grid">${tiles}</div>
+    <div class="eyebrow" style="margin-top:6px">Więcej technik</div>
+    <div class="grps">${groups}</div>
+    <button class="boltbtn" data-a="openTech" data-x="bolt"><div class="m"><b>Test BOLT</b><span>${techSummary(bolt)}</span></div>${IC.next}</button>`;
 }
 
 function vTech() {
