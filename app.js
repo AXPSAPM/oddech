@@ -1,0 +1,500 @@
+'use strict';
+/* Oddech — ćwiczenia oddechowe. Dane tylko w tym urządzeniu (IndexedDB). */
+
+// ---------- pamięć (IndexedDB) ----------
+const DB_NAME = 'oddech', STORE = 'kv';
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function dbGet(key) {
+  const db = await idb();
+  return new Promise((res, rej) => { const q = db.transaction(STORE).objectStore(STORE).get(key); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+}
+async function dbSet(key, val) {
+  const db = await idb();
+  return new Promise((res, rej) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(val, key); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
+}
+
+const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, gong: true, safetyOk: false, lastBackup: null });
+const EMPTY = () => ({ sessions: [], cold: [], settings: DEF_SETTINGS() });
+let D = EMPTY();
+let saveQ = Promise.resolve();
+function persist() { const copy = JSON.parse(JSON.stringify(D)); saveQ = saveQ.then(() => dbSet('data', copy)).catch((e) => toast('Błąd zapisu: ' + e.message)); }
+
+// ---------- pomocnicze ----------
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const pad = (n) => String(n).padStart(2, '0');
+const iso = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const todayIso = () => iso(new Date());
+const parseIso = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const mmss = (s) => { s = Math.max(0, Math.round(s)); return pad(Math.floor(s / 60)) + ':' + pad(s % 60); };
+const fmtDur = (sec) => { const m = Math.round(sec / 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; };
+const MON = ['Styczeń', 'Luty', 'Marzec', 'Kwiecień', 'Maj', 'Czerwiec', 'Lipiec', 'Sierpień', 'Wrzesień', 'Październik', 'Listopad', 'Grudzień'];
+const MON_GEN = ['stycznia', 'lutego', 'marca', 'kwietnia', 'maja', 'czerwca', 'lipca', 'sierpnia', 'września', 'października', 'listopada', 'grudnia'];
+const WD = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+const PACES = ['Wolne', 'Standard', 'Szybkie'];
+const PACE_T = [[2.4, 2.2], [1.8, 1.5], [1.25, 1.05]]; // wdech, wydech w sekundach
+const COLD = { shower: 'Zimny prysznic', ice: 'Morsowanie' };
+const plural = (n, one, few, many) => (n === 1 ? one : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20)) ? few : many);
+const dateLabel = (s) => { const d = parseIso(s); return d.getDate() + ' ' + MON_GEN[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''); };
+let toastT;
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+
+const IC = {
+  back: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  next: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#2DD4BF" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  prev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  fwd: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  edit: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  del: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>',
+  warn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5B971" stroke-width="2" style="flex:none;margin-top:1px" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+  tabHome: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+  tabRes: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>'
+};
+
+// ---------- stan interfejsu ----------
+const now0 = new Date();
+const ui = { screen: 'home', sheet: '', f: {}, calY: now0.getFullYear(), calM: now0.getMonth() };
+let S = null; // trwająca sesja
+
+// ---------- statystyki ----------
+const whDays = () => new Set(D.sessions.map((s) => s.date));
+function streak() {
+  const set = whDays(); const d = new Date();
+  if (!set.has(iso(d))) d.setDate(d.getDate() - 1);
+  let n = 0; while (set.has(iso(d))) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+const bestOf = (s) => (s.rounds.length ? Math.max(...s.rounds) : 0);
+const bestEver = () => D.sessions.reduce((m, s) => Math.max(m, bestOf(s)), 0);
+const sortedSessions = () => D.sessions.slice().sort((a, b) => (a.at || 0) - (b.at || 0));
+
+// ---------- dźwięk ----------
+const AU = {
+  ctx() {
+    if (!this.ac) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; this.ac = new AC(); }
+    if (this.ac.state !== 'running') this.ac.resume().catch(() => {});
+    return this.ac;
+  },
+  unlock() {
+    // iOS: dźwięk także przy przełączniku wyciszenia, odblokowanie w geście użytkownika
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    const ac = this.ctx(); if (ac) { const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); }
+    if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+  },
+  noiseBuf(ac) {
+    if (this.nb) return this.nb;
+    const b = ac.createBuffer(1, ac.sampleRate * 4, ac.sampleRate), d = b.getChannelData(0);
+    let last = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+    return (this.nb = b);
+  },
+  breath(dur, up) {
+    if (!D.settings.breathSnd) return; const ac = this.ctx(); if (!ac) return;
+    const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac);
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+    const g = ac.createGain(); const t = ac.currentTime;
+    f.frequency.setValueAtTime(up ? 350 : 900, t); f.frequency.linearRampToValueAtTime(up ? 900 : 300, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(up ? 0.55 : 0.45, t + dur * 0.45); g.gain.linearRampToValueAtTime(0, t + dur);
+    src.connect(f); f.connect(g); g.connect(ac.destination); src.start(t); src.stop(t + dur + 0.05);
+  },
+  ping() {
+    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+    [[1320, 0.2], [1980, 0.05]].forEach(([fr, a]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = fr; g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1); });
+  },
+  gong() {
+    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+    [[98, .35, 5], [196, .2, 4], [262, .12, 3.5], [371, .1, 3], [523, .06, 2.2], [741, .04, 1.6]].forEach(([fr, a, d]) => {
+      const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(fr * 1.01, t); o.frequency.exponentialRampToValueAtTime(fr, t + 1);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.1);
+    });
+  },
+  voice() {
+    if (this.v !== undefined && this.v) return this.v;
+    const vs = window.speechSynthesis ? speechSynthesis.getVoices() : [];
+    this.v = vs.find((x) => /^en[-_]US/i.test(x.lang) && /Samantha|Alex|Ava|Allison|Nicky/i.test(x.name)) || vs.find((x) => /^en[-_](US|GB)/i.test(x.lang)) || vs.find((x) => /^en/i.test(x.lang)) || null;
+    return this.v;
+  },
+  say(text) {
+    if (!D.settings.voice || !window.speechSynthesis) return;
+    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+  },
+  hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
+};
+if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { AU.v = undefined; };
+
+// ---------- ekran nie gaśnie w trakcie sesji ----------
+let wake = null;
+async function keepAwake(on) {
+  try {
+    if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch (e) { wake = null; }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) keepAwake(true); });
+
+// ---------- przebieg sesji Wim Hof ----------
+const timers = [];
+const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+const clearTimers = () => { while (timers.length) clearTimeout(timers.pop()); };
+let tick = null;
+const stopTick = () => { if (tick) { clearInterval(tick); tick = null; } };
+
+const W = {
+  start() {
+    AU.unlock(); clearTimers(); stopTick();
+    S = { phase: 'breath', round: 1, count: 0, inhale: false, results: [], startedAt: Date.now(), editIdx: -1, note: '' };
+    ui.screen = 'session'; render(); keepAwake(true);
+    AU.say("Let's begin. Breathe in fully, and let go.");
+    later(() => W.breathe(), 2800);
+  },
+  startRound(r) {
+    clearTimers();
+    Object.assign(S, { phase: 'breath', round: r, count: 0, inhale: false }); render();
+    AU.say('Round ' + r); later(() => W.breathe(), 1800);
+  },
+  breathe() {
+    const [tin, tout] = PACE_T[D.settings.pace];
+    S.count += 1; S.inhale = true; paint(); AU.breath(tin, true);
+    later(() => {
+      S.inhale = false; paint(); AU.breath(tout, false);
+      const left = D.settings.breaths - S.count;
+      if (left === 5) AU.say('Five more');
+      later(() => { if (left <= 0) W.toHold(); else W.breathe(); }, tout * 1000);
+    }, tin * 1000);
+  },
+  toHold() {
+    clearTimers(); AU.ping(); AU.say('Let go, and hold');
+    Object.assign(S, { phase: 'hold', holdStart: Date.now(), inhale: false }); render(); W.runTick();
+  },
+  toRecover() {
+    stopTick();
+    S.results.push(Math.round((Date.now() - S.holdStart) / 1000));
+    AU.ping(); AU.say('Breathe in, and hold');
+    Object.assign(S, { phase: 'recover', recStart: Date.now(), inhale: true }); render(); W.runTick();
+  },
+  endRecover() {
+    stopTick(); clearTimers(); AU.say('Let go'); S.inhale = false; S.phase = 'release'; paint();
+    if (S.round >= D.settings.rounds) later(() => W.finish(), 1600);
+    else later(() => W.startRound(S.round + 1), 2200);
+  },
+  runTick() {
+    stopTick();
+    tick = setInterval(() => {
+      if (!S) return stopTick();
+      if (S.phase === 'recover' && Date.now() - S.recStart >= 15000) return W.endRecover();
+      paint();
+    }, 200);
+  },
+  advance() {
+    if (!S) return;
+    if (S.phase === 'breath') W.toHold();
+    else if (S.phase === 'hold') W.toRecover();
+    else if (S.phase === 'recover') W.endRecover();
+  },
+  finish() {
+    clearTimers(); stopTick(); keepAwake(false);
+    if (!S.results.length) { S = null; ui.screen = 'settings'; render(); return; }
+    AU.gong(); S.phase = 'summary'; S.durSec = Math.round((Date.now() - S.startedAt) / 1000); ui.screen = 'summary'; render();
+  },
+  finishEarly() {
+    clearTimers(); stopTick(); AU.hush();
+    if (S.phase === 'hold') S.results.push(Math.round((Date.now() - S.holdStart) / 1000));
+    W.finish();
+  }
+};
+
+// lekkie odświeżanie w trakcie sesji (bez przebudowy ekranu, żeby animacja koła była płynna)
+function paint() {
+  if (!S || ui.screen !== 'session') return;
+  const big = $('#big'), orb = $('#orb'), ring = $('#ring'), ti = $('#ti');
+  if (!big) return;
+  const [tin, tout] = PACE_T[D.settings.pace];
+  let scale = 1, dur = 0.6, txt = '';
+  if (S.phase === 'breath') { txt = S.count ? String(S.count) : '·'; scale = S.inhale ? 1.18 : 0.72; dur = S.inhale ? tin : tout; ti.textContent = S.count ? 'Weź ' + D.settings.breaths + ' głębokich oddechów' : 'Przygotuj się'; }
+  else if (S.phase === 'hold') { txt = mmss((Date.now() - S.holdStart) / 1000); scale = 1.1; dur = 1.2; }
+  else if (S.phase === 'recover') { txt = String(Math.max(0, Math.ceil(15 - (Date.now() - S.recStart) / 1000))); scale = 1.15; dur = 1.4; }
+  else if (S.phase === 'release') { txt = '·'; scale = 0.75; dur = 1.4; ti.textContent = 'Wydech'; }
+  big.textContent = txt;
+  [orb, ring].forEach((el) => { el.style.transitionDuration = dur + 's'; el.style.transform = 'scale(' + scale + ')'; });
+}
+
+// ---------- widoki ----------
+function vHome() {
+  const d = new Date(), st = D.settings;
+  const coldN = D.cold.length;
+  return `<div class="pad">
+    <div>
+      <div class="eyebrow">${WD[d.getDay()]}, ${d.getDate()} ${MON_GEN[d.getMonth()]}</div>
+      <h1 class="big">Oddech.<br><span>${streak() ? 'Dzień ' + streak() + '.' : 'Zaczynamy.'}</span></h1>
+    </div>
+    <div class="tiles t3">
+      <div class="tile"><div class="v">${streak()}</div><div class="k">dni z rzędu</div></div>
+      <div class="tile"><div class="v">${mmss(bestEver())}</div><div class="k">rekord</div></div>
+      <div class="tile"><div class="v">${coldN}</div><div class="k">razy zimno</div></div>
+    </div>
+    <div class="eyebrow" style="margin-top:4px">Wybierz technikę</div>
+    <button class="tech" data-a="go" data-x="settings">
+      <div class="orbi"></div>
+      <div style="flex:1"><div class="n">Wim Hof</div><div class="s">${PACES[st.pace]} · ${st.rounds} ${plural(st.rounds, 'runda', 'rundy', 'rund')} · ${st.breaths} oddechów</div></div>
+      ${IC.next}
+    </button>
+    <div class="soon"><b>Kolejne techniki</b>Tu pojawią się kolejne techniki, m.in. z książki Dana Brulé.</div>
+  </div>`;
+}
+
+function vSettings() {
+  const st = D.settings;
+  const tog = (k, label, hint) => `<button class="tog" data-a="toggle" data-x="${k}" role="switch" aria-checked="${st[k]}"><div><div class="lbl" style="font-size:15px">${label}</div><div class="h">${hint}</div></div><div class="sw ${st[k] ? 'on' : ''}"></div></button>`;
+  return `<div class="top"><button class="iconbtn" data-a="go" data-x="home" aria-label="Wstecz">${IC.back}</button><div class="ttl">Wim Hof</div></div>
+  <div class="pad" style="padding-top:8px;flex:1">
+    <div class="eyebrow">Tempo</div>
+    <div class="seg">${PACES.map((p, i) => `<button class="${st.pace === i ? 'on' : ''}" data-a="set" data-x="pace:${i}">${p}</button>`).join('')}</div>
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <div><div class="lbl">Rundy</div><div class="sub">ile razy powtarzasz cykl</div></div>
+      <div class="stepper"><button data-a="rounds" data-x="-1" aria-label="Mniej rund">−</button><div class="v">${st.rounds}</div><button data-a="rounds" data-x="1" aria-label="Więcej rund">+</button></div>
+    </div>
+    <div><div class="lbl">Oddechy przed zatrzymaniem</div>
+      <div class="chips">${[20, 25, 30, 35, 40].map((n) => `<button class="${st.breaths === n ? 'on' : ''}" data-a="set" data-x="breaths:${n}">${n}</button>`).join('')}</div>
+    </div>
+    <div class="group">
+      ${tog('voice', 'Lektor (angielski)', '„Five more”, „Let go and hold”')}
+      ${tog('breathSnd', 'Dźwięk oddechu', 'szum wdechu i wydechu')}
+      ${tog('gong', 'Ping i gong', 'zmiana fazy i koniec sesji')}
+    </div>
+    <button class="outline" data-a="testSound">Posłuchaj dźwięków i lektora</button>
+    <div class="warn">${IC.warn}<span>Ćwicz siedząc lub leżąc. Nigdy w wodzie, w wannie ani za kierownicą.</span></div>
+  </div>
+  <div class="foot"><button class="cta" data-a="start">Start</button></div>`;
+}
+
+function vSession() {
+  const rounds = D.settings.rounds;
+  const dots = Array.from({ length: rounds }, (_, i) => `<i class="${i + 1 < S.round ? 'done' : i + 1 === S.round ? 'cur' : ''}"></i>`).join('');
+  const P = {
+    breath: { cls: 'ph-breath', tag: 'Faza 1 · oddechy', ti: 'Przygotuj się', hint: 'Stuknij dwa razy, aby przejść do zatrzymania.', fill: 'radial-gradient(circle at 40% 35%,#5EEAD4 0%,#14B8A6 45%,#0F5E6B 100%)', ring: '#2DD4BF', halo: 'rgba(45,212,191,.35)', ink: '#062A2E', size: '92px' },
+    hold: { cls: 'ph-hold', tag: 'Faza 2 · zatrzymanie', ti: 'Wypuść powietrze i trzymaj', hint: 'Stuknij dwa razy, gdy musisz zaczerpnąć powietrza.', fill: 'radial-gradient(circle at 40% 35%,#2B4A6E 0%,#1A3556 60%,#12294A 100%)', ring: '#3B6A96', halo: 'rgba(59,106,150,.35)', ink: '#F4FBFD', size: '56px' },
+    recover: { cls: 'ph-rec', tag: 'Faza 3 · oddech regeneracyjny', ti: 'Wdech i trzymaj', hint: 'Stuknij dwa razy, aby skrócić.', fill: 'radial-gradient(circle at 40% 35%,#FDE68A 0%,#F5B971 45%,#B7793A 100%)', ring: '#F5B971', halo: 'rgba(245,185,113,.3)', ink: '#3A2205', size: '84px' }
+  };
+  const p = P[S.phase === 'release' ? 'recover' : S.phase];
+  return `<div class="sess ${p.cls}">
+    <div class="shead"><div style="width:88px"></div><div class="r">Runda ${S.round} / ${rounds}</div><button class="endbtn" data-a="finishEarly">Zakończ</button></div>
+    <div class="dots">${dots}</div>
+    <div class="phase"><div class="tag">${p.tag}</div><div class="ti" id="ti">${p.ti}</div></div>
+    <button class="stage" id="stage" aria-label="Stuknij dwa razy, aby przejść dalej">
+      <div class="halo" style="background:radial-gradient(circle,${p.halo} 0%,rgba(11,30,51,0) 70%)"></div>
+      <div class="ring" id="ring" style="border-color:${p.ring}"></div>
+      <div class="orb" id="orb" style="background:${p.fill}"></div>
+      <div class="bignum" id="big" style="color:${p.ink};font-size:${p.size}"></div>
+    </button>
+    <div class="hint">${p.hint}</div>
+  </div>`;
+}
+
+function vSummary() {
+  const r = S.results, max = r.length ? Math.max(...r) : 1;
+  const avg = r.length ? r.reduce((a, b) => a + b, 0) / r.length : 0;
+  return `<div class="pad" style="padding-top:calc(40px + var(--safe-t));flex:1">
+    <div class="center">
+      <div class="eyebrow" style="color:var(--acc)">Wim Hof · ${r.length} ${plural(r.length, 'runda', 'rundy', 'rund')}</div>
+      <h2 class="done">Dobra robota.</h2>
+      <div class="sub" style="margin-top:6px">Odpocznij i wróć do zwykłego oddechu.</div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><div class="sub">Średnio</div><div class="num" style="font-size:30px;font-weight:700">${mmss(avg)}</div></div>
+      <div class="bars" style="height:130px;margin-top:12px">${r.map((v) => `<div class="b"><i class="${v === max ? 'top' : ''}" style="height:${Math.max(8, Math.round(96 * v / max))}px"></i><span>${mmss(v)}</span></div>`).join('')}</div>
+    </div>
+    <div class="rows">${r.map((v, i) => `<div class="rrow">
+      <div class="n">Runda ${i + 1}${v === max && r.length > 1 ? '<span class="badge">REKORD</span>' : ''}</div>
+      ${S.editIdx === i ? `<button class="mini" data-a="adj" data-x="${i}:-5" aria-label="Minus 5 sekund">−5s</button>` : ''}
+      <div class="t">${mmss(v)}</div>
+      ${S.editIdx === i ? `<button class="mini" data-a="adj" data-x="${i}:5" aria-label="Plus 5 sekund">+5s</button>` : ''}
+      <button class="ib ${S.editIdx === i ? 'on' : ''}" data-a="editRound" data-x="${i}" aria-label="Popraw czas rundy">${IC.edit}</button>
+      <button class="ib" data-a="delRound" data-x="${i}" aria-label="Usuń rundę">${IC.del}</button>
+    </div>`).join('') || '<div class="empty">Brak rund.</div>'}</div>
+    <label class="field">Notatka<input id="note" type="text" value="${esc(S.note)}" placeholder="np. rano, po kawie, przed zimnym prysznicem" maxlength="140"></label>
+  </div>
+  <div class="foot"><button class="ghost" data-a="again">Jeszcze raz</button><button class="cta" data-a="save">Zapisz</button></div>`;
+}
+
+function vResults() {
+  const ss = sortedSessions();
+  const total = ss.reduce((a, s) => a + (s.durSec || 0), 0);
+  const showers = D.cold.filter((c) => c.type === 'shower').length, ice = D.cold.filter((c) => c.type === 'ice').length;
+  // kalendarz
+  const y = ui.calY, m = ui.calM, first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+  const lead = (first.getDay() + 6) % 7, wh = whDays(), cold = new Set(D.cold.map((c) => c.date)), tIso = todayIso();
+  let cells = '';
+  for (let i = 0; i < lead; i++) cells += '<div></div>';
+  for (let d = 1; d <= days; d++) {
+    const k = y + '-' + pad(m + 1) + '-' + pad(d);
+    cells += `<button class="d ${wh.has(k) ? 'wh' : ''} ${k === tIso ? 'today' : ''}" style="border:0" data-a="day" data-x="${k}" aria-label="${dateLabel(k)}">${d}<i class="${cold.has(k) ? 'c' : ''}"></i></button>`;
+  }
+  const last = ss.slice(-10), maxH = last.length ? Math.max(...last.map(bestOf)) || 1 : 1;
+  const recent = ss.slice(-15).reverse();
+  return `<div class="pad">
+    <h1 class="big">Wyniki.<br><span>${ss.length} ${plural(ss.length, 'sesja', 'sesje', 'sesji')}.</span></h1>
+    <div class="tiles t2">
+      <div class="tile"><div class="k">Łączny czas</div><div class="v" style="font-size:26px">${fmtDur(total)}</div></div>
+      <div class="tile"><div class="k">Najdłuższe zatrzymanie</div><div class="v" style="font-size:26px">${mmss(bestEver())}</div></div>
+      <div class="tile"><div class="k">Zimne prysznice</div><div class="v" style="font-size:26px">${showers}</div></div>
+      <div class="tile"><div class="k">Morsowanie</div><div class="v" style="font-size:26px">${ice}</div></div>
+    </div>
+    <div style="display:flex;gap:10px"><button class="btn2" data-a="addCold" data-x="shower">+ Zimny prysznic</button><button class="btn2" data-a="addCold" data-x="ice">+ Morsowanie</button></div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <button class="navbtn" data-a="cal" data-x="-1" aria-label="Poprzedni miesiąc">${IC.prev}</button>
+        <div class="ctitle">${MON[m]} ${y}</div>
+        <button class="navbtn" data-a="cal" data-x="1" aria-label="Następny miesiąc">${IC.fwd}</button>
+      </div>
+      <div class="cal" style="margin-top:10px"><div class="wd">Pn</div><div class="wd">Wt</div><div class="wd">Śr</div><div class="wd">Cz</div><div class="wd">Pt</div><div class="wd">So</div><div class="wd">Nd</div></div>
+      <div class="cal" style="margin-top:6px">${cells}</div>
+      <div class="legend"><span><span style="width:10px;height:10px;border-radius:3px;background:#1F6F78"></span>oddech</span><span><span style="width:6px;height:6px;border-radius:3px;background:#7DD3FC"></span>zimno</span><span style="margin-left:auto">seria ${streak()} ${plural(streak(), 'dzień', 'dni', 'dni')}</span></div>
+      <div class="small" style="margin-top:8px;text-align:left">Stuknij dzień, aby dodać lub usunąć wpis.</div>
+    </div>
+    <div class="card">
+      <div class="ctitle">Zatrzymanie, ostatnie sesje</div>
+      <div class="sub" style="font-size:12px;margin-top:2px">najlepsza runda w sesji</div>
+      ${last.length ? `<div class="hist">${last.map((s, i) => `<div class="b"><span>${mmss(bestOf(s))}</span><i class="${i === last.length - 1 ? 'last' : ''}" style="height:${Math.max(6, Math.round(80 * bestOf(s) / maxH))}px"></i><em>${parseIso(s.date).getDate()}.${pad(parseIso(s.date).getMonth() + 1)}</em></div>`).join('')}</div>` : '<div class="empty">Po pierwszej sesji zobaczysz tu wykres.</div>'}
+    </div>
+    <div class="eyebrow" style="margin-top:4px">Historia</div>
+    <div class="list">${recent.map((s) => `<button class="li" style="width:100%;border:0;background:transparent;text-align:left;color:inherit" data-a="openSession" data-x="${s.id}">
+      <div class="m"><b>${dateLabel(s.date)} · Wim Hof</b><span>${s.rounds.map(mmss).join(' · ')}${s.note ? ' — ' + esc(s.note) : ''}</span></div><div class="v">${mmss(bestOf(s))}</div></button>`).join('') || '<div class="empty">Jeszcze nic tu nie ma.</div>'}</div>
+    <div class="eyebrow" style="margin-top:4px">Kopia danych</div>
+    <div style="display:flex;gap:10px"><button class="btn2" data-a="export">Zapisz kopię</button><button class="btn2" data-a="import">Wczytaj kopię</button></div>
+    <div class="small">${D.settings.lastBackup ? 'Ostatnia kopia: ' + dateLabel(iso(new Date(D.settings.lastBackup))) + '.' : 'Dane są tylko w tym telefonie. Zrób kopię do iCloud Drive raz na jakiś czas.'}</div>
+  </div>`;
+}
+
+// ---------- arkusze ----------
+function vSheet() {
+  if (ui.sheet === 'safety') return `<div class="overlay"><div class="sheet" role="dialog" aria-modal="true" aria-label="Bezpieczeństwo">
+    <h3>Zanim zaczniesz</h3>
+    <p>Metoda Wim Hofa celowo zmienia oddech i może powodować zawroty głowy, mrowienie, a nawet krótką utratę przytomności.</p>
+    <p><b>Ćwicz siedząc lub leżąc, na pustym żołądku.</b> Nigdy w wodzie, w wannie, pod prysznicem ani prowadząc auto. Przy chorobach serca, ciśnienia, padaczce lub w ciąży zapytaj najpierw lekarza.</p>
+    <button class="cta" data-a="safetyOk">Rozumiem, zaczynam</button>
+    <button class="ghost" data-a="close">Anuluj</button></div></div>`;
+  if (ui.sheet === 'day') {
+    const k = ui.f.day, ss = D.sessions.filter((s) => s.date === k), cc = D.cold.filter((c) => c.date === k);
+    return `<div class="overlay" data-a="closeBg"><div class="sheet" role="dialog" aria-modal="true" aria-label="${dateLabel(k)}">
+      <h3>${dateLabel(k)}</h3>
+      <div class="list" style="background:var(--card)">
+        ${ss.map((s) => `<div class="li"><div class="m"><b>Wim Hof</b><span>${s.rounds.map(mmss).join(' · ')}</span></div><button class="ib" data-a="delSession" data-x="${s.id}" aria-label="Usuń sesję">${IC.del}</button></div>`).join('')}
+        ${cc.map((c) => `<div class="li"><div class="m"><b>${COLD[c.type]}</b></div><button class="ib" data-a="delCold" data-x="${c.id}" aria-label="Usuń wpis">${IC.del}</button></div>`).join('')}
+        ${ss.length || cc.length ? '' : '<div class="empty">Brak wpisów tego dnia.</div>'}
+      </div>
+      <div style="display:flex;gap:10px"><button class="btn2" data-a="addColdDay" data-x="shower">+ Zimny prysznic</button><button class="btn2" data-a="addColdDay" data-x="ice">+ Morsowanie</button></div>
+      <button class="ghost" data-a="close">Zamknij</button></div></div>`;
+  }
+  if (ui.sheet === 'session') {
+    const s = D.sessions.find((x) => x.id === ui.f.id); if (!s) return '';
+    return `<div class="overlay" data-a="closeBg"><div class="sheet" role="dialog" aria-modal="true" aria-label="Sesja">
+      <h3>${dateLabel(s.date)} · Wim Hof</h3>
+      <p>${PACES[s.pace] || ''} tempo · ${s.breaths || ''} oddechów${s.durSec ? ' · ' + fmtDur(s.durSec) : ''}</p>
+      <div class="rows" style="background:var(--card)">${s.rounds.map((v, i) => `<div class="rrow"><div class="n">Runda ${i + 1}</div>
+        <button class="mini" data-a="adjSaved" data-x="${i}:-5" aria-label="Minus 5 sekund">−5s</button><div class="t">${mmss(v)}</div><button class="mini" data-a="adjSaved" data-x="${i}:5" aria-label="Plus 5 sekund">+5s</button></div>`).join('')}</div>
+      ${s.note ? `<p>${esc(s.note)}</p>` : ''}
+      <button class="ghost" data-a="delSession" data-x="${s.id}" style="color:var(--red)">Usuń sesję</button>
+      <button class="cta" data-a="close">Gotowe</button></div></div>`;
+  }
+  return '';
+}
+
+// ---------- render ----------
+function render() {
+  const scr = ui.screen;
+  const html = scr === 'home' ? vHome() : scr === 'settings' ? vSettings() : scr === 'session' ? vSession() : scr === 'summary' ? vSummary() : vResults();
+  const main = $('#screen'); const keepScroll = main.dataset.scr === scr ? main.scrollTop : 0;
+  main.innerHTML = html; main.dataset.scr = scr; main.scrollTop = keepScroll;
+  const tabs = scr === 'home' || scr === 'results';
+  $('#tabbar').innerHTML = tabs ? `<button class="${scr === 'home' ? 'on' : ''}" data-a="go" data-x="home">${IC.tabHome}Ćwicz</button><button class="${scr === 'results' ? 'on' : ''}" data-a="go" data-x="results">${IC.tabRes}Wyniki</button>` : '';
+  $('#sheet').innerHTML = vSheet();
+  if (scr === 'session') requestAnimationFrame(() => requestAnimationFrame(paint));
+}
+
+// ---------- akcje ----------
+function addCold(type, date) { D.cold.push({ id: uid(), date, type }); persist(); toast('Dodano: ' + COLD[type].toLowerCase() + ', ' + dateLabel(date) + '.'); }
+const A = {
+  go: (x) => { ui.screen = x; ui.sheet = ''; },
+  set: (x) => { const [k, v] = x.split(':'); D.settings[k] = +v; persist(); },
+  rounds: (x) => { D.settings.rounds = Math.min(6, Math.max(1, D.settings.rounds + +x)); persist(); },
+  toggle: (x) => { D.settings[x] = !D.settings[x]; persist(); },
+  testSound: () => { AU.unlock(); AU.breath(1.8, true); setTimeout(() => AU.breath(1.5, false), 1800); setTimeout(() => AU.say('Five more'), 3400); setTimeout(() => AU.ping(), 5200); setTimeout(() => AU.gong(), 6200); return false; },
+  start: () => { if (!D.settings.safetyOk) { ui.sheet = 'safety'; return; } W.start(); return false; },
+  safetyOk: () => { D.settings.safetyOk = true; persist(); ui.sheet = ''; W.start(); return false; },
+  close: () => { ui.sheet = ''; },
+  closeBg: (x, el, ev) => { if (ev.target !== el) return false; ui.sheet = ''; },
+  finishEarly: () => { W.finishEarly(); return false; },
+  editRound: (x) => { S.editIdx = S.editIdx === +x ? -1 : +x; },
+  adj: (x) => { const [i, d] = x.split(':').map(Number); S.results[i] = Math.max(0, S.results[i] + d); },
+  delRound: (x) => { S.results.splice(+x, 1); S.editIdx = -1; },
+  again: () => { if (S && S.results.length && !confirm('Zacząć od nowa bez zapisywania tej sesji?')) return false; W.start(); return false; },
+  save: () => {
+    if (!S.results.length) { S = null; ui.screen = 'home'; return; }
+    D.sessions.push({ id: uid(), date: iso(new Date(S.startedAt)), at: S.startedAt, type: 'wh', rounds: S.results.slice(), pace: D.settings.pace, breaths: D.settings.breaths, durSec: S.durSec, note: (S.note || '').trim() });
+    persist(); S = null; ui.screen = 'results'; ui.calY = now0.getFullYear(); ui.calM = new Date().getMonth(); toast('Sesja zapisana.');
+  },
+  addCold: (x) => addCold(x, todayIso()),
+  addColdDay: (x) => addCold(x, ui.f.day),
+  cal: (x) => { let m = ui.calM + +x, y = ui.calY; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } ui.calM = m; ui.calY = y; },
+  day: (x) => { ui.f = { day: x }; ui.sheet = 'day'; },
+  delCold: (x) => { D.cold = D.cold.filter((c) => c.id !== x); persist(); },
+  delSession: (x) => { if (!confirm('Usunąć tę sesję?')) return false; D.sessions = D.sessions.filter((s) => s.id !== x); persist(); if (ui.sheet === 'session') ui.sheet = ''; },
+  openSession: (x) => { ui.f = { id: x }; ui.sheet = 'session'; },
+  adjSaved: (x) => { const s = D.sessions.find((z) => z.id === ui.f.id); const [i, d] = x.split(':').map(Number); s.rounds[i] = Math.max(0, s.rounds[i] + d); persist(); },
+  export: async () => {
+    const name = 'oddech-' + todayIso() + '.json';
+    const data = { app: 'oddech', version: 1, exportedAt: new Date().toISOString(), sessions: D.sessions, cold: D.cold, settings: D.settings };
+    const file = new File([JSON.stringify(data)], name, { type: 'application/json' });
+    let ok = false;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); ok = true; } catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    if (!ok) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }
+    D.settings.lastBackup = Date.now(); persist(); toast('Kopia gotowa: ' + name);
+  },
+  import: () => { $('#fileImport').click(); return false; }
+};
+
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-a]'); if (!el || el.disabled) return;
+  const fn = A[el.dataset.a]; if (!fn) return;
+  const r = await fn(el.dataset.x, el, ev);
+  if (r !== false) render();
+});
+document.addEventListener('input', (ev) => { if (ev.target.id === 'note' && S) S.note = ev.target.value; });
+
+// podwójne stuknięcie w koło = następna faza
+let lastTap = 0;
+document.addEventListener('pointerup', (ev) => {
+  if (!ev.target.closest('#stage')) return;
+  const t = Date.now();
+  if (t - lastTap < 450) { lastTap = 0; W.advance(); } else lastTap = t;
+});
+document.addEventListener('dblclick', (ev) => { if (ev.target.closest('#stage')) ev.preventDefault(); });
+
+$('#fileImport').addEventListener('change', async (ev) => {
+  const file = ev.target.files[0]; ev.target.value = ''; if (!file) return;
+  try {
+    const j = JSON.parse(await file.text());
+    if (j.app !== 'oddech' || !Array.isArray(j.sessions)) throw new Error('To nie jest plik kopii Oddechu.');
+    if (!confirm('Wczytać kopię? ' + j.sessions.length + ' sesji zastąpi dane w telefonie.')) return;
+    D = { sessions: j.sessions, cold: Array.isArray(j.cold) ? j.cold : [], settings: Object.assign(DEF_SETTINGS(), j.settings || {}) };
+    persist(); render(); toast('Kopia wczytana.');
+  } catch (e) { toast(e.message || 'Nie udało się wczytać pliku.'); }
+});
+
+// ---------- start ----------
+(async function boot() {
+  try { const d = await dbGet('data'); if (d) D = { sessions: d.sessions || [], cold: d.cold || [], settings: Object.assign(DEF_SETTINGS(), d.settings || {}) }; } catch (e) { toast('Brak dostępu do pamięci telefonu.'); }
+  render();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+})();
