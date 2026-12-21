@@ -212,7 +212,7 @@ function vRun() {
       <div class="halo" style="background:radial-gradient(circle,${P.halo} 0%,rgba(11,30,51,0) 70%)"></div>
       <div class="ring" id="ring" style="border-color:${P.ring}"></div>
       <div class="orb" id="orb" style="background:${P.fill}"></div>
-      <div class="bignum" id="big" style="color:${P.ink};font-size:${P.size}"></div>
+      <div class="bignum ${t.kind === 'free' || (bolt && G.state === 'hold') ? 'tab' : ''}" id="big" style="color:${P.ink};font-size:${P.size}"></div>
     </button>
     <div class="hint">${hint}</div>
   </div>`;

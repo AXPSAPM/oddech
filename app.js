@@ -121,11 +121,11 @@ const AU = {
     if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
     const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.8);
   },
-  gong() {
-    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+  gong(vol) {
+    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime; const k = vol || 1;
     [[98, .35, 5], [196, .2, 4], [262, .12, 3.5], [371, .1, 3], [523, .06, 2.2], [741, .04, 1.6]].forEach(([fr, a, d]) => {
       const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(fr * 1.01, t); o.frequency.exponentialRampToValueAtTime(fr, t + 1);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a * k, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.1);
     });
   },
@@ -176,6 +176,7 @@ const W = {
   breathe() {
     const [tin, tout] = PACE_T[D.settings.pace];
     S.count += 1; S.inhale = true; paint(); AU.breath(tin, true);
+    if (S.count === D.settings.breaths) AU.say('Last one');
     later(() => {
       S.inhale = false; paint(); AU.breath(tout, false);
       const left = D.settings.breaths - S.count;
@@ -185,7 +186,7 @@ const W = {
   },
   toHold() {
     clearTimers(); AU.ping(); AU.say('Let go, and hold');
-    Object.assign(S, { phase: 'hold', holdStart: Date.now(), inhale: false }); render(); W.runTick();
+    Object.assign(S, { phase: 'hold', holdStart: Date.now(), inhale: false, holdMin: 0 }); render(); W.runTick();
   },
   toRecover() {
     stopTick();
@@ -203,6 +204,7 @@ const W = {
     tick = setInterval(() => {
       if (!S) return stopTick();
       if (S.phase === 'recover' && Date.now() - S.recStart >= 15000) return W.endRecover();
+      if (S.phase === 'hold') { const m = Math.floor((Date.now() - S.holdStart) / 60000); if (m > S.holdMin) { S.holdMin = m; AU.gong(0.5); } }
       paint();
     }, 200);
   },
@@ -300,7 +302,7 @@ function vSession() {
       <div class="halo" style="background:radial-gradient(circle,${p.halo} 0%,rgba(11,30,51,0) 70%)"></div>
       <div class="ring" id="ring" style="border-color:${p.ring}"></div>
       <div class="orb" id="orb" style="background:${p.fill}"></div>
-      <div class="bignum" id="big" style="color:${p.ink};font-size:${p.size}"></div>
+      <div class="bignum ${S.phase === 'hold' ? 'tab' : ''}" id="big" style="color:${p.ink};font-size:${p.size}"></div>
     </button>
     <div class="hint">${p.hint}</div>
   </div>`;

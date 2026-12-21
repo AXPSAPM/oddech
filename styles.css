@@ -74,7 +74,8 @@ h1.big span{color:var(--acc)}
 .ring,.orb{position:absolute;border-radius:50%;transition-property:transform;transition-timing-function:ease-in-out}
 .ring{width:230px;height:230px;border:2px solid var(--acc)}
 .orb{width:190px;height:190px}
-.bignum{position:relative;font-family:var(--num);font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.bignum{position:relative;font-family:var(--num);font-weight:600;letter-spacing:-.01em;font-variant-numeric:lining-nums proportional-nums;line-height:1;margin-top:-.08em;text-align:center}
+.bignum.tab{font-variant-numeric:lining-nums tabular-nums}
 .hint{text-align:center;padding:0 24px calc(28px + var(--safe-b));font-size:14px;color:var(--mute);min-height:20px}
 .ph-breath .tag{color:var(--acc)} .ph-hold .tag{color:var(--hold)} .ph-rec .tag{color:var(--warm)}
 @media (prefers-reduced-motion: reduce){.halo{animation:none}.ring,.orb{transition:none !important}}
