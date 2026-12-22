@@ -88,13 +88,36 @@ const sortedSessions = () => D.sessions.slice().sort((a, b) => (a.at || 0) - (b.
 // ---------- dźwięk ----------
 const AU = {
   ctx() {
-    if (!this.ac) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; this.ac = new AC(); }
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    if (!this.ac || this.ac.state === 'closed') {
+      this.ac = new AC(); this.nb = null;
+      // iOS zawiesza dźwięk po każdej wypowiedzi lektora; od razu go wznawiamy
+      this.ac.onstatechange = () => { if (this.ac.state !== 'running' && this.ac.state !== 'closed') this.ac.resume().catch(() => {}); };
+    }
     if (this.ac.state !== 'running') this.ac.resume().catch(() => {});
     return this.ac;
+  },
+  // każdy dźwięk czeka, aż kontekst naprawdę gra, i dopiero wtedy ustawia czasy
+  play(fn) {
+    const ac = this.ctx(); if (!ac) return;
+    if (ac.state === 'running') return fn(ac);
+    ac.resume().then(() => fn(ac)).catch(() => {});
+  },
+  keep(on) {
+    // cicha pętla trzyma sesję audio iPhone'a otwartą przez całą sesję oddechową
+    if (!this.el) {
+      const n = 8000, b = new ArrayBuffer(44 + n * 2), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, (i % 2) ? 1 : -1, true);
+      this.el = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); this.el.loop = true; this.el.setAttribute('playsinline', ''); this.el.volume = 0.01;
+    }
+    if (on) this.el.play().catch(() => {}); else this.el.pause();
   },
   unlock() {
     // iOS: dźwięk także przy przełączniku wyciszenia, odblokowanie w geście użytkownika
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    this.keep(true);
     const ac = this.ctx(); if (ac) { const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); }
     if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
   },
@@ -105,28 +128,32 @@ const AU = {
     return (this.nb = b);
   },
   breath(dur, up) {
-    if (!D.settings.breathSnd) return; const ac = this.ctx(); if (!ac) return;
+    if (!D.settings.breathSnd) return; this.play((ac) => {
     const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac);
     const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
     const g = ac.createGain(); const t = ac.currentTime;
     f.frequency.setValueAtTime(up ? 350 : 900, t); f.frequency.linearRampToValueAtTime(up ? 900 : 300, t + dur);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(up ? 0.55 : 0.45, t + dur * 0.45); g.gain.linearRampToValueAtTime(0, t + dur);
     src.connect(f); f.connect(g); g.connect(ac.destination); src.start(t); src.stop(t + dur + 0.05);
+    });
   },
   ping() {
-    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+    if (!D.settings.gong) return; this.play((ac) => { const t = ac.currentTime;
     [[1320, 0.2], [1980, 0.05]].forEach(([fr, a]) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = fr; g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.9); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 1); });
+    });
   },
   tone() {
-    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime;
+    if (!D.settings.gong) return; this.play((ac) => { const t = ac.currentTime;
     const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 660; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7); o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + 0.8);
+    });
   },
   gong(vol) {
-    if (!D.settings.gong) return; const ac = this.ctx(); if (!ac) return; const t = ac.currentTime; const k = vol || 1;
+    if (!D.settings.gong) return; const k = vol || 1; this.play((ac) => { const t = ac.currentTime;
     [[98, .35, 5], [196, .2, 4], [262, .12, 3.5], [371, .1, 3], [523, .06, 2.2], [741, .04, 1.6]].forEach(([fr, a, d]) => {
       const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(fr * 1.01, t); o.frequency.exponentialRampToValueAtTime(fr, t + 1);
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(a * k, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + d + 0.1);
+    });
     });
   },
   voice() {
@@ -137,7 +164,7 @@ const AU = {
   },
   say(text) {
     if (!D.settings.voice || !window.speechSynthesis) return;
-    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v; u.onend = u.onerror = () => this.ctx(); if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
   },
   hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
 };
@@ -148,10 +175,13 @@ let wake = null;
 async function keepAwake(on) {
   try {
     if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!on) AU.keep(false);
     if (!on && wake) { await wake.release(); wake = null; }
   } catch (e) { wake = null; }
 }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) keepAwake(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) { keepAwake(true); AU.ctx(); } });
+// każdy dotyk ekranu ponownie budzi dźwięk, gdyby iPhone go wyciszył
+document.addEventListener('pointerdown', () => { if (AU.ac) AU.ctx(); }, true);
 
 // ---------- przebieg sesji Wim Hof ----------
 const timers = [];
