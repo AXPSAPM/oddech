@@ -20,7 +20,7 @@ async function dbSet(key, val) {
   return new Promise((res, rej) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(val, key); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
 }
 
-const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, snd: 'fala', gong: true, safetyOk: false, lastBackup: null });
+const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, snd: 'fala', voiceWho: 'm', gong: true, safetyOk: false, lastBackup: null });
 const EMPTY = () => ({ sessions: [], cold: [], settings: DEF_SETTINGS() });
 let D = EMPTY();
 let saveQ = Promise.resolve();
@@ -119,7 +119,7 @@ const AU = {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     this.keep(true);
     const ac = this.ctx(); if (ac) { const b = ac.createBuffer(1, 1, 22050), s = ac.createBufferSource(); s.buffer = b; s.connect(ac.destination); s.start(0); }
-    if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch (e) {} }
+    this.loadVoice();
   },
   noiseBuf(ac) {
     if (this.nb) return this.nb;
@@ -185,17 +185,34 @@ const AU = {
     this.v = vs.find((x) => /^en[-_]US/i.test(x.lang) && /Samantha|Alex|Ava|Allison|Nicky/i.test(x.name)) || vs.find((x) => /^en[-_](US|GB)/i.test(x.lang)) || vs.find((x) => /^en/i.test(x.lang)) || null;
     return this.v;
   },
+  // nagrany lektor: gra przez ten sam kanał co szum, więc działa w trybie cichym i nie przerywa oddechu
+  clips: {"Let's begin. Breathe in fully, and let go.": "v00.mp3", "Let's begin.": "v01.mp3", "Exhale completely.": "v02.mp3", "Breathe in, and hold": "v03.mp3", "Breathe in, and out, normally.": "v04.mp3", "Breathe": "v05.mp3", "Done": "v06.mp3", "Five more": "v07.mp3", "Hold": "v08.mp3", "Last one": "v09.mp3", "Let go": "v10.mp3", "Let go, and hold": "v11.mp3", "Yawn": "v12.mp3", "Again": "v13.mp3", "In": "v14.mp3", "Out": "v15.mp3", "Left in": "v16.mp3", "Left out": "v17.mp3", "Right in": "v18.mp3", "Right out": "v19.mp3", "poof": "v20.mp3", "sip": "v21.mp3", "Just notice your breath.": "v22.mp3", "Round 1": "v23.mp3", "Round 2": "v24.mp3", "Round 3": "v25.mp3", "Round 4": "v26.mp3", "Round 5": "v27.mp3", "Round 6": "v28.mp3"},
+  loadVoice() {
+    const ac = this.ctx(), who = D.settings.voiceWho || 'm'; if (!ac) return;
+    if (this.vbWho === who) return; this.vbWho = who; this.vb = {};
+    Object.entries(this.clips).forEach(([txt, f]) => {
+      fetch('audio/' + who + '/' + f).then((r) => r.arrayBuffer()).then((ab) => new Promise((ok, no) => ac.decodeAudioData(ab, ok, no)))
+        .then((buf) => { if (this.vbWho === who) this.vb[txt] = buf; }).catch(() => {});
+    });
+  },
+  lead() { return this.vb && Object.keys(this.vb).length ? 0.06 : 0.3; },
   say(text) {
-    if (!D.settings.voice || !window.speechSynthesis) return;
+    if (!D.settings.voice) return;
+    const buf = this.vb && this.vb[text];
+    if (buf) {
+      this.hush();
+      this.play((ac) => { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; g.gain.value = 1.15; s.connect(g); g.connect(ac.destination); s.start(ac.currentTime); this.vs = s; });
+      return;
+    }
+    if (!window.speechSynthesis) return;
     try {
       const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v;
-      u.onend = u.onerror = () => this.ctx(); this.u = u; // referencja chroni wypowiedź przed zgubieniem w Safari
+      u.onend = u.onerror = () => this.ctx(); this.u = u;
       const go = () => { try { speechSynthesis.resume(); speechSynthesis.speak(u); } catch (e) {} };
-      // Safari gubi wypowiedź podaną tuż po cancel(), więc dajemy mu chwilę
       if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(go, 80); } else go();
     } catch (e) {}
   },
-  hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
+  hush() { if (this.vs) { try { this.vs.stop(); } catch (e) {} this.vs = null; } if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel(); }
 };
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => { AU.v = undefined; };
 
@@ -210,7 +227,7 @@ async function keepAwake(on) {
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && S) { keepAwake(true); AU.ctx(); } });
 // każdy dotyk ekranu ponownie budzi dźwięk, gdyby iPhone go wyciszył
-document.addEventListener('pointerdown', () => { if (AU.ac) AU.ctx(); }, true);
+document.addEventListener('pointerdown', () => { AU.ctx(); AU.loadVoice(); }, true);
 
 // ---------- przebieg sesji Wim Hof ----------
 const timers = [];
@@ -335,6 +352,7 @@ function vSettings() {
     </div>
     <div class="group">
       ${tog('voice', 'Lektor (angielski)', '„Five more”, „Let go and hold”')}
+      ${whoRow()}
       ${tog('breathSnd', 'Dźwięk oddechu', 'wdech i wydech')}
       ${sndRow()}
       ${tog('gong', 'Ping i gong', 'zmiana fazy i koniec sesji')}
@@ -508,6 +526,7 @@ const A = {
   openTech: (x) => { ui.tech = x; ui.screen = x === 'wh' ? 'settings' : 'tech'; },
   topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; const cur = D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {});
     if (v === 'own') { cur[k + 'Own'] = true; cur[k] = cur[k + 'C'] || techOpts(techById(ui.tech))[k]; } else { cur[k] = +v; cur[k + 'Own'] = false; } persist(); },
+  who: (x) => { D.settings.voiceWho = x; persist(); AU.unlock(); setTimeout(() => AU.say('Breathe in, and hold'), 700); },
   snd: (x) => { D.settings.snd = x; persist(); AU.unlock(); AU.breath(2.2, true); setTimeout(() => AU.breath(2.2, false), 2300); },
   techStart: (x) => { if (techById(x).warn && !D.settings.safetyOk) { ui.f = { after: x }; ui.sheet = 'safety'; return; } GR.start(x); return false; },
   techStop: () => { GR.stop(); return false; },

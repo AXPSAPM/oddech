@@ -37,6 +37,11 @@ const TECH = [
 const techById = (id) => TECH.find((t) => t.id === id) || { id, name: id };
 const OWN_LIM = { min: [1, 60], tempo: [2, 15] };
 const SNDS = [['fala', 'Fala'], ['ton', 'Ton'], ['szum', 'Szum']];
+function whoRow() {
+  if (!D.settings.voice) return '';
+  const cur = D.settings.voiceWho || 'm';
+  return `<div class="sndrow"><div class="sh">Głos · stuknij, żeby posłuchać</div><div class="chips" style="grid-template-columns:repeat(2,minmax(0,1fr))">${[['m', 'Męski'], ['f', 'Kobiecy']].map(([k, n]) => `<button class="${cur === k ? 'on' : ''}" data-a="who" data-x="${k}" style="font-family:var(--txt);font-size:15px">${n}</button>`).join('')}</div></div>`;
+}
 function sndRow() {
   if (!D.settings.breathSnd) return '';
   const cur = D.settings.snd || 'fala';
@@ -98,7 +103,7 @@ const GR = {
     // lektor startuje z opóźnieniem, więc następną komendę podajemy 0,3 s wcześniej
     const ni = (G.i + 1) % G.phases.length, nc = ni === 0 ? G.cycle + 1 : G.cycle, np = G.phases[ni];
     const nextSpoken = D.settings.voice && (G.t.sayAll || nc <= 3 || (G.total && G.total <= 10)) && !(ni === 0 && ((G.total && nc > G.total) || (G.total >= 8 && G.total - nc === 4)));
-    if (nextSpoken && p.s > 0.9) gLater(() => { if (!G || (G.endAt && ni === 0 && Date.now() >= G.endAt - 1800)) return; G.said = ni + ':' + nc; AU.say(np.say || PH_DEF[np.k].say); }, p.s * 1000 - 300);
+    if (nextSpoken && p.s > 0.9) gLater(() => { if (!G || (G.endAt && ni === 0 && Date.now() >= G.endAt - 1800)) return; G.said = ni + ':' + nc; AU.say(np.say || PH_DEF[np.k].say); }, p.s * 1000 - AU.lead() * 1000);
     gLater(() => GR.next(), p.s * 1000);
   },
   tap() {
@@ -205,7 +210,7 @@ function vTech() {
     <div class="card" style="padding:6px 16px"><div class="eyebrow" style="margin:10px 0 4px">Przebieg</div>${how}</div>
     ${optRows}
     <div class="group">
-      ${tog('voice', 'Lektor (angielski)', t.kind === 'pattern' ? '„In”, „Hold”, „Out”' : 'krótkie komendy')}
+      ${tog('voice', 'Lektor (angielski)', t.kind === 'pattern' ? '„In”, „Hold”, „Out”' : 'krótkie komendy')}${whoRow()}
       ${t.kind === 'pattern' ? tog('breathSnd', 'Dźwięk oddechu', 'wdech i wydech') + sndRow() : ''}
       ${tog('gong', 'Ton i gong', 'zmiana fazy i koniec')}
     </div>
