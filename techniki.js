@@ -22,7 +22,7 @@ const TECH = [
     phases: () => [ph('in', 4, { t: 'Naturalny wdech nosem' }), ph('out', 7, { say: 'Let go', t: 'Westchnij „haaa”, opuść ramiona' })] },
   { id: 'diaf', n: 7, name: 'Oddech przeponowy', src: 'Brulé', goal: 'Baza każdej praktyki. Oddychasz brzuchem, nie klatką.', kind: 'pattern', opts: { min: [3, 4, 5] }, def: { min: 3 },
     phases: () => [ph('in', 4, { t: 'Wdech nosem do brzucha' }), ph('out', 6, { t: 'Powolny wydech, brzuch opada' })] },
-  { id: 'box', n: 8, name: 'Oddech pudełkowy', src: 'propozycja', goal: 'Spokój i skupienie pod presją. Cztery równe boki.', kind: 'pattern', opts: { min: [3, 4, 5], tempo: [3, 4, 5] }, def: { min: 4, tempo: 4 },
+  { id: 'box', n: 8, name: 'Oddech pudełkowy', src: 'propozycja', goal: 'Spokój i skupienie pod presją. Cztery równe boki.', kind: 'pattern', opts: { min: [4, 5, 'own'], tempo: [4, 5, 'own'] }, def: { min: 4, tempo: 4 }, sayAll: true,
     phases: (o) => [ph('in', o.tempo), ph('hold', o.tempo), ph('out', o.tempo), ph('hold2', o.tempo)] },
   { id: '478', n: 9, name: 'Oddech 4-7-8', src: 'propozycja', goal: 'Szybkie uspokojenie i zasypianie.', kind: 'pattern', opts: { cycles: [4, 6, 8] }, def: { cycles: 4 }, sayAll: true,
     phases: () => [ph('in', 4, { t: 'Wdech nosem' }), ph('hold', 7), ph('out', 8, { t: 'Wydech ustami z szumem' })] },
@@ -35,6 +35,13 @@ const TECH = [
   { id: 'bolt', n: 13, name: 'Test BOLT', src: 'propozycja', goal: 'Pomiar tolerancji CO₂. Najlepiej rano, raz dziennie.', kind: 'bolt' }
 ];
 const techById = (id) => TECH.find((t) => t.id === id) || { id, name: id };
+const OWN_LIM = { min: [1, 60], tempo: [2, 15] };
+const SNDS = [['fala', 'Fala'], ['ton', 'Ton'], ['szum', 'Szum']];
+function sndRow() {
+  if (!D.settings.breathSnd) return '';
+  const cur = D.settings.snd || 'fala';
+  return `<div class="sndrow"><div class="sh">Brzmienie · stuknij, żeby posłuchać</div><div class="chips" style="grid-template-columns:repeat(3,minmax(0,1fr))">${SNDS.map(([k, n]) => `<button class="${cur === k ? 'on' : ''}" data-a="snd" data-x="${k}" style="font-family:var(--txt);font-size:15px">${n}</button>`).join('')}</div></div>`;
+}
 const OPT_LBL = { min: 'Czas', cycles: 'Powtórzenia', tempo: 'Tempo', count: 'Ziewnięcia' };
 const optVal = (k, v) => (k === 'min' ? v + ' min' : k === 'tempo' ? String(v).replace('.', ',') + ' s' : String(v));
 function techOpts(t) { D.settings.tech = D.settings.tech || {}; return Object.assign({}, t.def || {}, D.settings.tech[t.id] || {}); }
@@ -84,10 +91,14 @@ const GR = {
     const speak = G.t.sayAll || G.cycle <= 3 || (G.total && G.total <= 10);
     const left = G.total ? G.total - G.cycle : 0;
     if (G.i === 0 && G.total >= 8 && left === 4) AU.say('Five more');
-    else if (speak && D.settings.voice) AU.say(p.say || d.say);
+    else if (speak && D.settings.voice) { if (G.said !== G.i + ':' + G.cycle) AU.say(p.say || d.say); }
     else AU.tone();
     if (d.up !== undefined) AU.breath(p.s, d.up);
     paintG(); if (!gTick) GR.tick();
+    // lektor startuje z opóźnieniem, więc następną komendę podajemy 0,3 s wcześniej
+    const ni = (G.i + 1) % G.phases.length, nc = ni === 0 ? G.cycle + 1 : G.cycle, np = G.phases[ni];
+    const nextSpoken = D.settings.voice && (G.t.sayAll || nc <= 3 || (G.total && G.total <= 10)) && !(ni === 0 && ((G.total && nc > G.total) || (G.total >= 8 && G.total - nc === 4)));
+    if (nextSpoken && p.s > 0.9) gLater(() => { if (!G || (G.endAt && ni === 0 && Date.now() >= G.endAt - 1800)) return; G.said = ni + ':' + nc; AU.say(np.say || PH_DEF[np.k].say); }, p.s * 1000 - 300);
     gLater(() => GR.next(), p.s * 1000);
   },
   tap() {
@@ -175,8 +186,14 @@ function vTechList() {
 function vTech() {
   const t = techById(ui.tech), o = techOpts(t), st = D.settings;
   const tog = (key, label, hint) => `<button class="tog" data-a="toggle" data-x="${key}" role="switch" aria-checked="${st[key]}"><div><div class="lbl" style="font-size:15px">${label}</div><div class="h">${hint}</div></div><div class="sw ${st[key] ? 'on' : ''}"></div></button>`;
-  const optRows = Object.keys(t.opts || {}).map((k) => `<div><div class="lbl">${OPT_LBL[k]}</div>
-    <div class="chips" style="grid-template-columns:repeat(${t.opts[k].length},minmax(0,1fr))">${t.opts[k].map((v) => `<button class="${o[k] === v ? 'on' : ''}" data-a="topt" data-x="${k}:${v}">${optVal(k, v)}</button>`).join('')}</div></div>`).join('');
+  const optRows = Object.keys(t.opts || {}).map((k) => {
+    const L = t.opts[k], hasOwn = L.includes('own'), own = hasOwn && (o[k + 'Own'] || !L.includes(o[k]));
+    const chip = (v) => v === 'own'
+      ? `<button class="${own ? 'on' : ''}" data-a="topt" data-x="${k}:own" style="font-family:var(--txt);font-size:15px">${own ? optVal(k, o[k]) : 'Własne'}</button>`
+      : `<button class="${!own && o[k] === v ? 'on' : ''}" data-a="topt" data-x="${k}:${v}">${optVal(k, v)}</button>`;
+    const input = own ? `<label class="ownin"><span>Wpisz ${k === 'min' ? 'czas w minutach' : 'tempo w sekundach'}</span><input type="text" inputmode="decimal" data-own="${k}" value="${String(o[k]).replace('.', ',')}" aria-label="${OPT_LBL[k]}"><em>${k === 'min' ? 'min' : 's'}</em></label>` : '';
+    return `<div><div class="lbl">${OPT_LBL[k]}</div><div class="chips" style="grid-template-columns:repeat(${L.length},minmax(0,1fr))">${L.map(chip).join('')}</div>${input}</div>`;
+  }).join('');
   let how = '';
   if (t.kind === 'pattern') how = t.phases(o).map((p) => `<div class="step"><span class="num">${String(p.s).replace('.', ',')} s</span>${esc(p.t || PH_DEF[p.k].title)}</div>`).join('');
   if (t.kind === 'free') how = '<div class="step"><span class="num">∞</span>Oddychaj naturalnie. Zauważaj wdech, wydech i pauzy, niczego nie zmieniaj.</div>';
@@ -189,7 +206,7 @@ function vTech() {
     ${optRows}
     <div class="group">
       ${tog('voice', 'Lektor (angielski)', t.kind === 'pattern' ? '„In”, „Hold”, „Out”' : 'krótkie komendy')}
-      ${t.kind === 'pattern' ? tog('breathSnd', 'Dźwięk oddechu', 'szum wdechu i wydechu') : ''}
+      ${t.kind === 'pattern' ? tog('breathSnd', 'Dźwięk oddechu', 'wdech i wydech') + sndRow() : ''}
       ${tog('gong', 'Ton i gong', 'zmiana fazy i koniec')}
     </div>
     ${t.warn ? `<div class="warn">${IC.warn}<span>Może dawać mrowienie i zawroty głowy. Ćwicz siedząc lub leżąc, nigdy w wodzie ani za kierownicą.</span></div>` : ''}

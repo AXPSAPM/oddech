@@ -20,7 +20,7 @@ async function dbSet(key, val) {
   return new Promise((res, rej) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(val, key); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
 }
 
-const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, gong: true, safetyOk: false, lastBackup: null });
+const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, snd: 'fala', gong: true, safetyOk: false, lastBackup: null });
 const EMPTY = () => ({ sessions: [], cold: [], settings: DEF_SETTINGS() });
 let D = EMPTY();
 let saveQ = Promise.resolve();
@@ -128,13 +128,36 @@ const AU = {
     return (this.nb = b);
   },
   breath(dur, up) {
-    if (!D.settings.breathSnd) return; this.play((ac) => {
-    const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac);
-    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
-    const g = ac.createGain(); const t = ac.currentTime;
-    f.frequency.setValueAtTime(up ? 350 : 900, t); f.frequency.linearRampToValueAtTime(up ? 900 : 300, t + dur);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(up ? 0.55 : 0.45, t + dur * 0.45); g.gain.linearRampToValueAtTime(0, t + dur);
-    src.connect(f); f.connect(g); g.connect(ac.destination); src.start(t); src.stop(t + dur + 0.05);
+    if (!D.settings.breathSnd) return;
+    const kind = D.settings.snd || 'fala';
+    this.play((ac) => {
+      const t = ac.currentTime, end = t + dur, out = ac.createGain();
+      // szybkie narastanie: dźwięk jest słyszalny od pierwszej chwili wdechu
+      out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(1, t + Math.min(0.18, dur * 0.2));
+      out.gain.setValueAtTime(1, Math.max(t + 0.2, end - Math.min(0.6, dur * 0.35))); out.gain.exponentialRampToValueAtTime(0.0001, end);
+      out.connect(ac.destination);
+      if (kind === 'szum') {
+        const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac);
+        const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.8;
+        f.frequency.setValueAtTime(up ? 350 : 900, t); f.frequency.linearRampToValueAtTime(up ? 900 : 300, end);
+        const g = ac.createGain(); g.gain.value = up ? 0.5 : 0.4;
+        src.connect(f); f.connect(g); g.connect(out); src.start(t); src.stop(end + 0.05); return;
+      }
+      if (kind === 'fala') {
+        // miękka fala: ciemny szum jak morze, bez syczenia
+        const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac); src.loop = true;
+        const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.3;
+        f.frequency.setValueAtTime(up ? 260 : 700, t); f.frequency.exponentialRampToValueAtTime(up ? 700 : 220, end);
+        const g = ac.createGain(); g.gain.value = 0.9;
+        src.connect(f); f.connect(g); g.connect(out); src.start(t); src.stop(end + 0.05);
+      }
+      // ton: ciepły akord, wznosi się przy wdechu i opada przy wydechu
+      const lvl = kind === 'ton' ? 0.07 : 0.025;
+      [[196, 1], [294, 0.6], [392, 0.25]].forEach(([fr, a]) => {
+        const o = ac.createOscillator(), g = ac.createGain(); o.type = 'sine';
+        o.frequency.setValueAtTime(up ? fr : fr * 1.12, t); o.frequency.exponentialRampToValueAtTime(up ? fr * 1.12 : fr, end);
+        g.gain.value = lvl * a; o.connect(g); g.connect(out); o.start(t); o.stop(end + 0.05);
+      });
     });
   },
   ping() {
@@ -164,7 +187,13 @@ const AU = {
   },
   say(text) {
     if (!D.settings.voice || !window.speechSynthesis) return;
-    try { const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v; u.onend = u.onerror = () => this.ctx(); if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) {}
+    try {
+      const u = new SpeechSynthesisUtterance(text); u.lang = 'en-US'; u.rate = 0.88; u.pitch = 0.95; const v = this.voice(); if (v) u.voice = v;
+      u.onend = u.onerror = () => this.ctx(); this.u = u; // referencja chroni wypowiedź przed zgubieniem w Safari
+      const go = () => { try { speechSynthesis.resume(); speechSynthesis.speak(u); } catch (e) {} };
+      // Safari gubi wypowiedź podaną tuż po cancel(), więc dajemy mu chwilę
+      if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(go, 80); } else go();
+    } catch (e) {}
   },
   hush() { if (window.speechSynthesis) speechSynthesis.cancel(); }
 };
@@ -306,7 +335,8 @@ function vSettings() {
     </div>
     <div class="group">
       ${tog('voice', 'Lektor (angielski)', '„Five more”, „Let go and hold”')}
-      ${tog('breathSnd', 'Dźwięk oddechu', 'szum wdechu i wydechu')}
+      ${tog('breathSnd', 'Dźwięk oddechu', 'wdech i wydech')}
+      ${sndRow()}
       ${tog('gong', 'Ping i gong', 'zmiana fazy i koniec sesji')}
     </div>
     <button class="outline" data-a="testSound">Posłuchaj dźwięków i lektora</button>
@@ -476,7 +506,9 @@ const A = {
   start: () => { if (!D.settings.safetyOk) { ui.f = { after: 'wh' }; ui.sheet = 'safety'; return; } W.start(); return false; },
   grp: (x) => { ui.groups = ui.groups || {}; ui.groups[x] = !ui.groups[x]; },
   openTech: (x) => { ui.tech = x; ui.screen = x === 'wh' ? 'settings' : 'tech'; },
-  topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {}, { [k]: +v }); persist(); },
+  topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; const cur = D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {});
+    if (v === 'own') { cur[k + 'Own'] = true; cur[k] = cur[k + 'C'] || techOpts(techById(ui.tech))[k]; } else { cur[k] = +v; cur[k + 'Own'] = false; } persist(); },
+  snd: (x) => { D.settings.snd = x; persist(); AU.unlock(); AU.breath(2.2, true); setTimeout(() => AU.breath(2.2, false), 2300); },
   techStart: (x) => { if (techById(x).warn && !D.settings.safetyOk) { ui.f = { after: x }; ui.sheet = 'safety'; return; } GR.start(x); return false; },
   techStop: () => { GR.stop(); return false; },
   techAgain: () => { const id = G.t.id; GR.start(id); return false; },
@@ -521,6 +553,14 @@ document.addEventListener('click', async (ev) => {
   const fn = A[el.dataset.a]; if (!fn) return;
   const r = await fn(el.dataset.x, el, ev);
   if (r !== false) render();
+});
+document.addEventListener('change', (ev) => {
+  const el = ev.target; if (!el.dataset || !el.dataset.own) return;
+  const k = el.dataset.own, lim = OWN_LIM[k], raw = parseFloat(String(el.value).replace(',', '.'));
+  if (!isFinite(raw)) { render(); return; }
+  const v = Math.min(lim[1], Math.max(lim[0], Math.round(raw * 2) / 2));
+  D.settings.tech = D.settings.tech || {}; const cur = D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {});
+  Object.assign(cur, { [k]: v, [k + 'C']: v, [k + 'Own']: true }); persist(); render();
 });
 document.addEventListener('input', (ev) => { if (ev.target.id === 'note' && S) S.note = ev.target.value; if (ev.target.id === 'gnote' && G) G.note = ev.target.value; });
 
