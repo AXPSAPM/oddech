@@ -348,7 +348,9 @@ function vSettings() {
       <div class="stepper"><button data-a="rounds" data-x="-1" aria-label="Mniej rund">−</button><div class="v">${st.rounds}</div><button data-a="rounds" data-x="1" aria-label="Więcej rund">+</button></div>
     </div>
     <div><div class="lbl">Oddechy przed zatrzymaniem</div>
-      <div class="chips">${[20, 25, 30, 35, 40].map((n) => `<button class="${st.breaths === n ? 'on' : ''}" data-a="set" data-x="breaths:${n}">${n}</button>`).join('')}</div>
+      ${(() => { const L = [20, 25, 30, 35], own = st.breathsOwn || !L.includes(st.breaths);
+        return `<div class="chips">${L.map((n) => `<button class="${!own && st.breaths === n ? 'on' : ''}" data-a="set" data-x="breaths:${n}">${n}</button>`).join('')}<button class="${own ? 'on' : ''}" data-a="ownBreaths" style="${own ? '' : 'font-family:var(--txt);font-size:13px'}">${own ? st.breaths : 'Własne'}</button></div>`
+        + (own ? `<label class="ownin"><span>Wpisz ${OWN_TXT.breaths[0]}</span><input type="text" inputmode="numeric" data-own="breaths" value="${st.breaths}" aria-label="Oddechy"><em>×</em></label>` : ''); })()}
     </div>
     <div class="group">
       ${tog('voice', 'Lektor (angielski)', '„Five more”, „Let go and hold”')}
@@ -517,7 +519,8 @@ function render() {
 function addCold(type, date) { D.cold.push({ id: uid(), date, type }); persist(); toast('Dodano: ' + COLD[type].toLowerCase() + ', ' + dateLabel(date) + '.'); }
 const A = {
   go: (x) => { ui.screen = x; ui.sheet = ''; },
-  set: (x) => { const [k, v] = x.split(':'); D.settings[k] = +v; persist(); },
+  set: (x) => { const [k, v] = x.split(':'); D.settings[k] = +v; if (k === 'breaths') D.settings.breathsOwn = false; persist(); },
+  ownBreaths: () => { D.settings.breathsOwn = true; D.settings.breaths = D.settings.breathsC || D.settings.breaths; persist(); },
   rounds: (x) => { D.settings.rounds = Math.min(6, Math.max(1, D.settings.rounds + +x)); persist(); },
   toggle: (x) => { D.settings[x] = !D.settings[x]; persist(); },
   testSound: () => { AU.unlock(); AU.breath(1.8, true); setTimeout(() => AU.breath(1.5, false), 1800); setTimeout(() => AU.say('Five more'), 3400); setTimeout(() => AU.ping(), 5200); setTimeout(() => AU.gong(), 6200); return false; },
@@ -577,7 +580,8 @@ document.addEventListener('change', (ev) => {
   const el = ev.target; if (!el.dataset || !el.dataset.own) return;
   const k = el.dataset.own, lim = OWN_LIM[k], raw = parseFloat(String(el.value).replace(',', '.'));
   if (!isFinite(raw)) { render(); return; }
-  const v = Math.min(lim[1], Math.max(lim[0], Math.round(raw * 2) / 2));
+  const v = Math.min(lim[1], Math.max(lim[0], k === 'tempo' ? Math.round(raw * 2) / 2 : Math.round(raw)));
+  if (k === 'breaths') { Object.assign(D.settings, { breaths: v, breathsC: v, breathsOwn: true }); persist(); render(); return; }
   D.settings.tech = D.settings.tech || {}; const cur = D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {});
   Object.assign(cur, { [k]: v, [k + 'C']: v, [k + 'Own']: true }); persist(); render();
 });

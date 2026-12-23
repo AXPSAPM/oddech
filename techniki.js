@@ -17,7 +17,7 @@ const TECH = [
     phases: () => [ph('in', 3, { t: 'Płynny wdech' }), ph('out', 3, { t: 'Luźny wydech, bez przerwy' })] },
   { id: 'r5', hidden: true, name: 'Rytm pięciosekundowy', src: 'Brulé', goal: 'Spójność serca i umysłu, mniej stresu, łatwiejsze zasypianie.', kind: 'pattern', opts: { min: [3, 5, 10] }, def: { min: 5 },
     phases: () => [ph('in', 5), ph('out', 5)] },
-  { id: 'yawn', n: 5, name: 'Ziewanie', src: 'Brulé', goal: 'Reset energii w ciągu dnia. Udawaj ziewnięcie, aż przyjdzie prawdziwe.', kind: 'tap', opts: { count: [3, 4, 5] }, def: { count: 5 } },
+  { id: 'yawn', n: 5, name: 'Ziewanie', src: 'Brulé', goal: 'Reset energii w ciągu dnia. Udawaj ziewnięcie, aż przyjdzie prawdziwe.', kind: 'tap', opts: { count: [3, 5, 7] }, def: { count: 5 } },
   { id: 'let', n: 6, name: 'Oddech odpuszczania', src: 'Brulé', goal: 'Z napięcia w rozluźnienie, po stresie lub przed snem.', kind: 'pattern', opts: { cycles: [5, 8, 10] }, def: { cycles: 5 }, sayAll: true,
     phases: () => [ph('in', 4, { t: 'Naturalny wdech nosem' }), ph('out', 7, { say: 'Let go', t: 'Westchnij „haaa”, opuść ramiona' })] },
   { id: 'diaf', n: 7, name: 'Oddech przeponowy', src: 'Brulé', goal: 'Baza każdej praktyki. Oddychasz brzuchem, nie klatką.', kind: 'pattern', opts: { min: [3, 4, 5] }, def: { min: 3 },
@@ -34,8 +34,11 @@ const TECH = [
     phases: () => [ph('in', 4, { say: 'Left in', t: 'Wdech lewą dziurką', side: 'L' }), ph('out', 6, { say: 'Right out', t: 'Wydech prawą dziurką', side: 'P' }), ph('in', 4, { say: 'Right in', t: 'Wdech prawą dziurką', side: 'P' }), ph('out', 6, { say: 'Left out', t: 'Wydech lewą dziurką', side: 'L' })] },
   { id: 'bolt', n: 13, name: 'Test BOLT', src: 'propozycja', goal: 'Pomiar tolerancji CO₂. Najlepiej rano, raz dziennie.', kind: 'bolt' }
 ];
+// w każdej technice ostatnia opcja w wierszu to „Własne” z polem do wpisania
+TECH.forEach((t) => Object.keys(t.opts || {}).forEach((k) => { const L = t.opts[k]; if (!L.includes('own')) L[L.length - 1] = 'own'; }));
 const techById = (id) => TECH.find((t) => t.id === id) || { id, name: id };
-const OWN_LIM = { min: [1, 60], tempo: [2, 15] };
+const OWN_LIM = { min: [1, 60], tempo: [2, 15], cycles: [1, 100], count: [1, 20], breaths: [10, 60] };
+const OWN_TXT = { min: ['czas w minutach', 'min'], tempo: ['tempo w sekundach', 's'], cycles: ['liczbę powtórzeń', '×'], count: ['liczbę ziewnięć', '×'], breaths: ['liczbę oddechów', '×'] };
 const SNDS = [['fala', 'Fala'], ['ton', 'Ton'], ['szum', 'Szum']];
 function whoRow() {
   if (!D.settings.voice) return '';
@@ -194,9 +197,9 @@ function vTech() {
   const optRows = Object.keys(t.opts || {}).map((k) => {
     const L = t.opts[k], hasOwn = L.includes('own'), own = hasOwn && (o[k + 'Own'] || !L.includes(o[k]));
     const chip = (v) => v === 'own'
-      ? `<button class="${own ? 'on' : ''}" data-a="topt" data-x="${k}:own" style="font-family:var(--txt);font-size:15px">${own ? optVal(k, o[k]) : 'Własne'}</button>`
+      ? `<button class="${own ? 'on' : ''}" data-a="topt" data-x="${k}:own" style="${own ? '' : 'font-family:var(--txt);font-size:15px'}">${own ? optVal(k, o[k]) : 'Własne'}</button>`
       : `<button class="${!own && o[k] === v ? 'on' : ''}" data-a="topt" data-x="${k}:${v}">${optVal(k, v)}</button>`;
-    const input = own ? `<label class="ownin"><span>Wpisz ${k === 'min' ? 'czas w minutach' : 'tempo w sekundach'}</span><input type="text" inputmode="decimal" data-own="${k}" value="${String(o[k]).replace('.', ',')}" aria-label="${OPT_LBL[k]}"><em>${k === 'min' ? 'min' : 's'}</em></label>` : '';
+    const input = own ? `<label class="ownin"><span>Wpisz ${OWN_TXT[k][0]}</span><input type="text" inputmode="${k === 'tempo' ? 'decimal' : 'numeric'}" data-own="${k}" value="${String(o[k]).replace('.', ',')}" aria-label="${OPT_LBL[k]}"><em>${OWN_TXT[k][1]}</em></label>` : '';
     return `<div><div class="lbl">${OPT_LBL[k]}</div><div class="chips" style="grid-template-columns:repeat(${L.length},minmax(0,1fr))">${L.map(chip).join('')}</div>${input}</div>`;
   }).join('');
   let how = '';
