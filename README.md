@@ -12,3 +12,5 @@ Prosta aplikacja (PWA) do ćwiczeń oddechowych. Po polsku, lektor po angielsku,
 Ekran nie gaśnie w trakcie sesji. Ćwicz siedząc lub leżąc, nigdy w wodzie ani za kierownicą.
 
 Instalacja na iPhonie: otwórz stronę w Safari, Udostępnij → „Do ekranu początkowego”.
+
+Nagranie fal: jasinski i transitking, opengameart.org, licencja CC0.

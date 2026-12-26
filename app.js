@@ -20,7 +20,7 @@ async function dbSet(key, val) {
   return new Promise((res, rej) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(val, key); t.oncomplete = () => res(); t.onerror = () => rej(t.error); });
 }
 
-const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, snd: 'fala', voiceWho: 'm', gong: true, safetyOk: false, lastBackup: null });
+const DEF_SETTINGS = () => ({ pace: 1, rounds: 3, breaths: 30, voice: true, breathSnd: true, snd: 'ocean', voiceWho: 'm', gong: true, safetyOk: false, lastBackup: null });
 const EMPTY = () => ({ sessions: [], cold: [], settings: DEF_SETTINGS() });
 let D = EMPTY();
 let saveQ = Promise.resolve();
@@ -129,7 +129,7 @@ const AU = {
   },
   breath(dur, up) {
     if (!D.settings.breathSnd) return;
-    const kind = D.settings.snd || 'fala';
+    let kind = D.settings.snd || 'ocean'; if (kind === 'fala') kind = 'ocean';
     this.play((ac) => {
       const t = ac.currentTime, end = t + dur, out = ac.createGain();
       // szybkie narastanie: dźwięk jest słyszalny od pierwszej chwili wdechu
@@ -143,7 +143,15 @@ const AU = {
         const g = ac.createGain(); g.gain.value = up ? 0.5 : 0.4;
         src.connect(f); f.connect(g); g.connect(out); src.start(t); src.stop(end + 0.05); return;
       }
-      if (kind === 'fala') {
+      if (kind === 'ocean' && this.ocean) {
+        // prawdziwe nagranie fal (CC0): przy wdechu fala narasta i jaśnieje, przy wydechu cichnie i odpływa
+        const src = ac.createBufferSource(); src.buffer = this.ocean; src.loop = true;
+        const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.5;
+        f.frequency.setValueAtTime(up ? 700 : 5000, t); f.frequency.exponentialRampToValueAtTime(up ? 5000 : 600, end);
+        const g = ac.createGain(); g.gain.setValueAtTime(up ? 0.55 : 0.9, t); g.gain.linearRampToValueAtTime(up ? 0.9 : 0.5, end);
+        src.connect(f); f.connect(g); g.connect(out); src.start(t, Math.random() * (this.ocean.duration - 1)); src.stop(end + 0.05); return;
+      }
+      if (kind === 'ocean') {
         // miękka fala: ciemny szum jak morze, bez syczenia
         const src = ac.createBufferSource(); src.buffer = this.noiseBuf(ac); src.loop = true;
         const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.3;
@@ -187,7 +195,12 @@ const AU = {
   },
   // nagrany lektor: gra przez ten sam kanał co szum, więc działa w trybie cichym i nie przerywa oddechu
   clips: {"Let's begin. Breathe in fully, and let go.": "v00.mp3", "Let's begin.": "v01.mp3", "Exhale completely.": "v02.mp3", "Breathe in, and hold": "v03.mp3", "Breathe in, and out, normally.": "v04.mp3", "Breathe": "v05.mp3", "Done": "v06.mp3", "Five more": "v07.mp3", "Hold": "v08.mp3", "Last one": "v09.mp3", "Let go": "v10.mp3", "Let go, and hold": "v11.mp3", "Yawn": "v12.mp3", "Again": "v13.mp3", "In": "v14.mp3", "Out": "v15.mp3", "Left in": "v16.mp3", "Left out": "v17.mp3", "Right in": "v18.mp3", "Right out": "v19.mp3", "poof": "v20.mp3", "sip": "v21.mp3", "Just notice your breath.": "v22.mp3", "Round 1": "v23.mp3", "Round 2": "v24.mp3", "Round 3": "v25.mp3", "Round 4": "v26.mp3", "Round 5": "v27.mp3", "Round 6": "v28.mp3"},
+  loadOcean() {
+    const ac = this.ctx(); if (!ac || this.ocLoading) return; this.ocLoading = true;
+    fetch('audio/ocean.mp3').then((r) => r.arrayBuffer()).then((ab) => new Promise((ok, no) => ac.decodeAudioData(ab, ok, no))).then((b) => { this.ocean = b; }).catch(() => { this.ocLoading = false; });
+  },
   loadVoice() {
+    this.loadOcean();
     const ac = this.ctx(), who = D.settings.voiceWho || 'm'; if (!ac) return;
     if (this.vbWho === who) return; this.vbWho = who; this.vb = {};
     Object.entries(this.clips).forEach(([txt, f]) => {
@@ -341,6 +354,7 @@ function vSettings() {
   const tog = (k, label, hint) => `<button class="tog" data-a="toggle" data-x="${k}" role="switch" aria-checked="${st[k]}"><div><div class="lbl" style="font-size:15px">${label}</div><div class="h">${hint}</div></div><div class="sw ${st[k] ? 'on' : ''}"></div></button>`;
   return `<div class="top"><button class="iconbtn" data-a="go" data-x="home" aria-label="Wstecz">${IC.back}</button><div class="ttl">Wim Hof</div></div>
   <div class="pad" style="padding-top:8px;flex:1">
+    ${vNote('wh')}
     <div class="eyebrow">Tempo</div>
     <div class="seg">${PACES.map((p, i) => `<button class="${st.pace === i ? 'on' : ''}" data-a="set" data-x="pace:${i}">${p}</button>`).join('')}</div>
     <div style="display:flex;align-items:center;justify-content:space-between">
@@ -530,6 +544,7 @@ const A = {
   topt: (x) => { const [k, v] = x.split(':'); D.settings.tech = D.settings.tech || {}; const cur = D.settings.tech[ui.tech] = Object.assign({}, D.settings.tech[ui.tech] || {});
     if (v === 'own') { cur[k + 'Own'] = true; cur[k] = cur[k + 'C'] || techOpts(techById(ui.tech))[k]; } else { cur[k] = +v; cur[k + 'Own'] = false; } persist(); },
   who: (x) => { D.settings.voiceWho = x; persist(); AU.unlock(); setTimeout(() => AU.say('Breathe in, and hold'), 700); },
+  note: (x) => { ui.noteOpen = ui.noteOpen || {}; ui.noteOpen[x] = !ui.noteOpen[x]; },
   snd: (x) => { D.settings.snd = x; persist(); AU.unlock(); AU.breath(2.2, true); setTimeout(() => AU.breath(2.2, false), 2300); },
   techStart: (x) => { if (techById(x).warn && !D.settings.safetyOk) { ui.f = { after: x }; ui.sheet = 'safety'; return; } GR.start(x); return false; },
   techStop: () => { GR.stop(); return false; },

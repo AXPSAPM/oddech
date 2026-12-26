@@ -36,10 +36,34 @@ const TECH = [
 ];
 // w każdej technice ostatnia opcja w wierszu to „Własne” z polem do wpisania
 TECH.forEach((t) => Object.keys(t.opts || {}).forEach((k) => { const L = t.opts[k]; if (!L.includes('own')) L[L.length - 1] = 'own'; }));
+// krótkie notatki: kto stworzył, co daje, na co najlepsze
+const NOTES = {
+  wh: { by: 'Wim Hof', for: ['energia', 'odporność', 'zimno'], txt: 'Holenderski „Iceman”. Seria głębokich oddechów, potem zatrzymanie po wydechu i krótki wdech z wstrzymaniem. Daje zastrzyk energii i czujności, uczy spokoju w stresie i zimnie. W badaniu Radboud (2014) osoby trenujące tę metodę słabiej reagowały na wywołany stan zapalny. Najlepiej rano, na czczo. Nigdy w wodzie ani za kierownicą.' },
+  obs: { by: 'Dan Brulé', for: ['uważność', 'relaks'], txt: 'Punkt wyjścia w szkole Brulé: niczego nie zmieniasz, tylko zauważasz wdech, wydech i pauzy. Wycisza myśli i uczy rozpoznawać własny rytm. Dobre na start dnia, przed medytacją lub gdy głowa pracuje za szybko.' },
+  sip: { by: 'Dan Brulé', for: ['energia', 'pobudzenie'], txt: 'Trzy krótkie wdechy nosem „na raty” i mocny wydech ustami. Szybko rozbudza, poprawia czujność, pomaga przy popołudniowym spadku energii. Wystarczy kilka cykli.' },
+  ciag: { by: 'Dan Brulé (oddech połączony, rebirthing Leonarda Orra)', for: ['głęboki relaks', 'emocje'], txt: 'Wdech i wydech płyną bez przerw, jak koło. Pozwala puścić napięcie i stłumione emocje, prowadzi w głębokie odprężenie. Może dawać mrowienie i zawroty głowy, więc ćwicz siedząc lub leżąc.' },
+  r5: { by: 'Dan Brulé', for: ['równowaga', 'sen'], txt: 'Pięć sekund wdechu i pięć wydechu. Synchronizuje serce i oddech.' },
+  yawn: { by: 'Dan Brulé', for: ['reset', 'zmęczenie', 'sen'], txt: 'Udawane ziewnięcie szybko zamienia się w prawdziwe. Rozluźnia szczękę i gardło, dotlenia i chłodzi mózg. Świetny reset przy biurku i przed snem.' },
+  let: { by: 'Dan Brulé', for: ['stres', 'sen'], txt: 'Naturalny wdech i długi wydech z westchnieniem „haaa”, z opuszczeniem ramion. Przełącza ciało z napięcia w rozluźnienie. Dobre po stresującej rozmowie, po pracy, przed snem.' },
+  diaf: { by: 'klasyka jogi i fizjoterapii', for: ['baza', 'relaks', 'sen'], txt: 'Oddech brzuchem, przeponą, a nie górą klatki. Spowalnia oddech i tętno, rozluźnia kark i ramiona. To fundament wszystkich innych technik, warto ćwiczyć codziennie.' },
+  box: { by: 'Mark Divine, były Navy SEAL', for: ['skupienie', 'presja', 'panika'], txt: 'Cztery równe boki: wdech, zatrzymanie, wydech, zatrzymanie. Używany przez żołnierzy sił specjalnych, sportowców i ratowników. Uspokaja w kilka minut, ale zostawia jasną głowę. Dobre przed wystąpieniem, egzaminem, ważną rozmową.' },
+  '478': { by: 'dr Andrew Weil, na bazie pranajamy', for: ['sen', 'lęk'], txt: 'Wdech 4, zatrzymanie 7, wydech 8. Długi wydech mocno włącza układ przywspółczulny. Najczęściej polecana technika na zasypianie i nocne wybudzenia. Zacznij od 4 cykli.' },
+  rez: { by: 'badania HRV, Paul Lehrer i Evgeny Vaschillo', for: ['równowaga', 'HRV', 'stres'], txt: 'Około sześciu oddechów na minutę to rytm, przy którym serce i oddech wchodzą w rezonans. Podnosi zmienność rytmu serca (HRV), obniża ciśnienie i poziom stresu. Najlepiej 10–20 minut codziennie, o stałej porze.' },
+  sigh: { by: 'badania Stanford, Andrew Huberman i David Spiegel', for: ['panika', 'stres na już'], txt: 'Dwa wdechy nosem i długi wydech ustami. Najszybszy znany sposób na zbicie stresu w czasie rzeczywistym. W badaniu z 2023 roku 5 minut dziennie poprawiało nastrój bardziej niż medytacja uważności.' },
+  nadi: { by: 'joga, Nadi Shodhana', for: ['równowaga', 'skupienie'], txt: 'Oddech naprzemienny przez lewą i prawą dziurkę nosa, z zatykaniem kciukiem i palcem serdecznym. Wycisza, wyrównuje rytm, poprawia koncentrację. Dobre przed pracą wymagającą skupienia i przed medytacją.' },
+  bolt: { by: 'Konstantin Butejko, rozwinięty przez Patricka McKeowna', for: ['pomiar', 'postępy'], txt: 'Mierzy, jak długo wytrzymujesz bez oddechu po spokojnym wydechu, do pierwszej chęci wdechu. To miara tolerancji CO₂. Poniżej 20 s jest dużo do poprawy, 25–40 s to dobry poziom, powyżej 40 s świetny. Rób rano, zawsze tak samo.' }
+};
+function vNote(id) {
+  const n = NOTES[id]; if (!n) return '';
+  ui.noteOpen = ui.noteOpen || {}; const open = !!ui.noteOpen[id];
+  return `<div class="note"><div class="nfor">${n.for.map((f) => `<span>${f}</span>`).join('')}</div>
+    <p class="ntxt ${open ? '' : 'clamp'}"><b>${n.by}.</b> ${n.txt}</p>
+    <button class="nmore" data-a="note" data-x="${id}">${open ? 'mniej' : 'więcej'}</button></div>`;
+}
 const techById = (id) => TECH.find((t) => t.id === id) || { id, name: id };
 const OWN_LIM = { min: [1, 60], tempo: [2, 15], cycles: [1, 100], count: [1, 20], breaths: [10, 60] };
 const OWN_TXT = { min: ['czas w minutach', 'min'], tempo: ['tempo w sekundach', 's'], cycles: ['liczbę powtórzeń', '×'], count: ['liczbę ziewnięć', '×'], breaths: ['liczbę oddechów', '×'] };
-const SNDS = [['fala', 'Fala'], ['ton', 'Ton'], ['szum', 'Szum']];
+const SNDS = [['ocean', 'Ocean'], ['ton', 'Ton'], ['szum', 'Szum']];
 function whoRow() {
   if (!D.settings.voice) return '';
   const cur = D.settings.voiceWho || 'm';
@@ -47,7 +71,7 @@ function whoRow() {
 }
 function sndRow() {
   if (!D.settings.breathSnd) return '';
-  const cur = D.settings.snd || 'fala';
+  const cur = D.settings.snd === 'fala' || !D.settings.snd ? 'ocean' : D.settings.snd;
   return `<div class="sndrow"><div class="sh">Brzmienie · stuknij, żeby posłuchać</div><div class="chips" style="grid-template-columns:repeat(3,minmax(0,1fr))">${SNDS.map(([k, n]) => `<button class="${cur === k ? 'on' : ''}" data-a="snd" data-x="${k}" style="font-family:var(--txt);font-size:15px">${n}</button>`).join('')}</div></div>`;
 }
 const OPT_LBL = { min: 'Czas', cycles: 'Powtórzenia', tempo: 'Tempo', count: 'Ziewnięcia' };
@@ -210,6 +234,7 @@ function vTech() {
   return `<div class="top"><button class="iconbtn" data-a="go" data-x="home" aria-label="Wstecz">${IC.back}</button><div class="ttl">${t.name}</div></div>
   <div class="pad" style="padding-top:8px;flex:1">
     <div class="sub" style="font-size:15px;line-height:1.5;color:var(--ink2)">${t.goal}</div>
+    ${vNote(t.id)}
     <div class="card" style="padding:6px 16px"><div class="eyebrow" style="margin:10px 0 4px">Przebieg</div>${how}</div>
     ${optRows}
     <div class="group">

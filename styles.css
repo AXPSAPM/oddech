@@ -179,3 +179,11 @@ h2.done{margin:8px 0 0;font-size:30px;font-weight:800;text-transform:uppercase;l
 .ownin em{font-style:normal;color:var(--ink2);font-family:var(--num)}
 .sndrow{padding:2px 0 14px}.sndrow .sh{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);font-weight:600}
 .sndrow .chips button{background:rgba(11,30,51,.7)}.sndrow .chips button.on{background:var(--acc);color:#062A2E}
+
+.note{margin:-4px 0 2px}
+.nfor{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.nfor span{font-size:10px;letter-spacing:.12em;text-transform:uppercase;font-weight:600;color:var(--acc);border:1px solid rgba(45,212,191,.35);border-radius:999px;padding:3px 8px}
+.ntxt{margin:0;font-size:12.5px;line-height:1.5;color:var(--mute)}
+.ntxt b{font-weight:600;color:var(--ink2)}
+.ntxt.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.nmore{background:none;border:0;padding:4px 0;color:var(--acc);font-size:12px;font-weight:600;letter-spacing:.04em}
